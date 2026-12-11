@@ -1,5 +1,5 @@
 ---
-status: proposal
+status: approved
 date: 2026-12-11
 ---
 # Swipe strength scores
