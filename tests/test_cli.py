@@ -1,7 +1,10 @@
-import subprocess
+import pytest
+
+from copium.cli import main
 
 
-def test_console_script_prints_help():
-    result = subprocess.run(["copium", "--help"], capture_output=True, text=True)
-    assert result.returncode == 0
-    assert "usage: copium" in result.stdout
+def test_help_lists_the_commands(capsys):
+    with pytest.raises(SystemExit) as exit:
+        main(["--help"])
+    assert exit.value.code == 0
+    assert "pull" in capsys.readouterr().out
