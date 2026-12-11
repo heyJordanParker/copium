@@ -150,8 +150,8 @@ copium/
 │   ├── build.py              ~ reads data/scores.jsonl, filters train by --min-score, writes minScore and swipe counts to dataset.json
 │   └── cli.py                ~ copium score [--limit N] [--format F] [--calibrate]; copium build --min-score N
 ├── tests/
-│   ├── test_score.py         + fake planner: append-only rows, resume skips held keys, a bad answer retried once
-│   ├── test_score.py           calibration set is stable per version and hides scores; spearman matches a hand-computed value
+│   ├── test_score.py         + fake planner: append-only rows, resume skips held keys, a bad answer retried once;
+│   │                           calibration set is stable per version and hides scores; spearman matches a hand-computed value
 │   └── test_build.py         ~ below-threshold swipe leaves train, stays in held_out; unscored swipe counted; refuses without a passing calibration
 ├── ARCHITECTURE.md           ~ data flow gains score and data/scores.jsonl; a Decision for the threshold and train-only rule
 └── README.md                 ~ copium score in the command list
