@@ -50,25 +50,25 @@ FineWeb-Edu (Penedo et al., "The FineWeb Datasets", arXiv 2406.17557, and the `H
 
 FineWeb-Edu then trains a small classifier on 450k model scores, because it scores billions of pages. The library holds 191 sales pages, so the model scores every swipe itself. That is the one deviation.
 
-### Ownership: constructor stores the score as a swipe tag
+### Ownership: constructor owns the whole score
 
-A strength score is a fact about a swipe. constructor owns swipes and their tags, the library Jordan browses, and Don's block picks. So constructor computes the score and stores it as a swipe tag, the same way FineWeb-Edu stores its score as a column beside the document.
+A strength score is a fact about a swipe. constructor owns swipes and their tags, the library Jordan browses, and Don's block picks. So constructor owns the whole copy-strength score: the rubric, the scorer, the list and the guideline. It stores the score as the swipe tag `copy_strength`, a whole number from 0 to 5, the same way FineWeb-Edu stores its score as a column beside the document. constructor starts from the rubric draft below and checks it with its own `/eval-tagger` before the tag reaches the library.
 
 The split:
 
 | Owner | Owns |
 | --- | --- |
-| constructor | Running the scorer, the model it calls, its concurrency and resume, and the swipe tag that stores the score. The tag's name is constructor's choice. This doc writes it as `tags.<strength>`. |
-| copium | The rubric prompt, `prompts/swipe_score.md`, which constructor runs. The `--min-score` threshold in `copium build`. The calibration of the score against Jordan's ranking. |
+| constructor | The rubric, the scorer, the list, the guideline, and the `copy_strength` tag. Every rubric revision. |
+| copium | Only consumes the tag: the `--min-score` threshold in `copium build`, the run-days threshold for a proven run, and the calibration of `copy_strength` against Jordan's ranking. copium never edits the rubric. |
 
-copium reads the score through `dataset.records`, like every other tag. copium never calls a model to score and keeps no score file.
+copium reads the score through `dataset.records`, like every other tag. copium never calls a model to score and keeps no score file and no rubric prompt.
 
 ```text
-constructor: swipe ──scorer(prompts/swipe_score.md from copium)──> tags.<strength> = 0..5
+constructor: swipe ──constructor's scorer and rubric──> tags.copy_strength = 0..5
         │
    copium pull   (dataset.records, unchanged)
         ▼
-data/snapshots/<time>/records.jsonl   tags.<strength> beside every other tag
+data/snapshots/<time>/records.jsonl   tags.copy_strength beside every other tag
         │
    copium calibrate   ──> data/calibration/<snapshot>.jsonl   Jordan ranks 20 swipes blind
         │
@@ -96,26 +96,28 @@ Four build rules make the threshold safe:
 
 - The threshold applies to `train` only. `held_out` keeps every swipe, so the 20-draft review sample (lowest SHA-256 of `copium-review-v1:<versionId>:<blockId>`) stays the same across rounds, and rounds stay comparable.
 - The threshold applies to `sales_page` only. Other formats have no scores yet and pass through unchanged.
-- A sales swipe with no `tags.<strength>` drops as `unscored`, a reason in the drop counts that [20261211-build-quality-filters.md](/Users/jordan/Developer/copium/docs/designs/20261211-build-quality-filters.md) adds to `dataset.json`. A swipe below the threshold drops as `below_min_score`.
+- A sales swipe with no `tags.copy_strength` drops as `unscored`, a reason in the drop counts that [20261211-build-quality-filters.md](/Users/jordan/Developer/copium/docs/designs/20261211-build-quality-filters.md) adds to `dataset.json`. A swipe below the threshold drops as `below_min_score`.
 - `dataset.json` will record `minScore` and the calibration's Spearman ρ.
 
 If fewer than half the usable sales swipes score 3 or more, the first clean snapshot shows it, and the threshold falls back to FineWeb-Edu's own second threshold, `--min-score 2`.
 
 ## Market signal beats the model score
 
-constructor measures run length for ads, and run length is how direct response proves a control: a page that keeps running keeps making money. The orchestrator has asked constructor whether sales pages can carry a run-length signal. Today `tags.known_control`, `tags.ad_run_days` and `tags.views` are `unknown` on all 191 sales pages.
+Run length is how direct response proves a control: a page that keeps running keeps making money. constructor already fills run length for ads in `tags.ad_run_days`: in today's snapshot it holds a value on 4946 of 4947 ads and `unknown` on 1. On all 191 sales pages it is `unknown`.
+
+constructor will fill `tags.ad_run_days` for the 127 sales pages that have a web address (`sourceUrl`), from the Internet Archive's CDX index: the days between the first and the last snapshot that returned HTTP 200. The 64 sales pages imported as PDFs and screenshots have no web address and stay `unknown`.
 
 Where a real market signal exists, it outranks the model score:
 
-- A swipe with a proven run passes the threshold whatever its model score. The model reads the copy. The market measured whether it sold.
-- The model score ranks only swipes with no market signal.
-- The calibration set reports a second agreement: Spearman's ρ between the market signal and the model score, on every swipe that has both. A low ρ there is a reason to revise the rubric, the same as a miss against Jordan.
+- A swipe with a proven run passes `--min-score` whatever `copy_strength` says. The model reads the copy. The market measured whether it sold.
+- `copy_strength` ranks only swipes with no proven run.
+- `copium calibrate` reports a second agreement: Spearman's ρ between `ad_run_days` and `copy_strength`, on every swipe that has both.
 
-What counts as a proven run is constructor's definition, because constructor owns the signal. copium reads it as a tag and applies the rule above in `build`.
+What counts as proven is a run-days threshold copium sets after it sees the distribution constructor fills. copium owns that number, because it decides what trains. It goes into `build` as a constant and into `dataset.json` as `provenRunDays`.
 
-## Rubric draft: prompts/swipe_score.md
+## Rubric draft handed to constructor
 
-This copies FineWeb-Edu's prompt structure line for line: the framing sentence, "Points are accumulated based on the satisfaction of each criterion", five cumulative "Add 1 point if" criteria, the document, the 100-word justification, and the score. Each criterion names its source in direct-response practice. The sources stay out of the prompt itself.
+constructor owns this rubric from here on. It starts from this draft, checks it with `/eval-tagger`, and may change any line. This draft copies FineWeb-Edu's prompt structure line for line: the framing sentence, "Points are accumulated based on the satisfaction of each criterion", five cumulative "Add 1 point if" criteria, the document, the 100-word justification, and the score. Each criterion names its source in direct-response practice. The sources stay out of the prompt itself.
 
 | Point | Criterion | Source |
 | --- | --- | --- |
@@ -125,7 +127,7 @@ This copies FineWeb-Edu's prompt structure line for line: the framing sentence, 
 | 4 | Proof and risk reversal: testimonials, demonstration, credentials, a guarantee, and the reader's objections answered | Joseph Sugarman, *The Adweek Copywriting Handbook* (2007), raising and resolving objections; Robert Collier, *The Robert Collier Letter Book* (1937) |
 | 5 | Control quality: every section pulls the reader into the next, the offer gives a reason to act now, and nothing could be cut | Sugarman's "slippery slide"; Hopkins's "reason why"; Gary Halbert, *The Boron Letters* (1984) |
 
-The draft prompt file:
+The draft prompt:
 
 ```markdown
 ---
@@ -150,13 +152,13 @@ After examining the piece, answer with one JSON object and nothing else, in this
 `score` is the total points, a whole number from 0 to 5.
 ```
 
-`{{format}}` and `{{swipe}}` match the placeholders in `prompts/reverse_plan.md`. constructor fills them from its own swipe. The answer is JSON, not FineWeb-Edu's closing `Educational score: <n>` line, because JSON is the convention for every planner answer in copium. The prompt's `version` travels with the score, so constructor can store which rubric version produced each tag value.
+`{{format}}` and `{{swipe}}` match the placeholders in `prompts/reverse_plan.md`. The answer is JSON, not FineWeb-Edu's closing `Educational score: <n>` line, because JSON is easier to parse without error.
 
 ## Calibration: the scores must agree with Jordan
 
 A 0-5 score from a model means nothing until it agrees with what Jordan calls strong copy. FineWeb-Edu checked its classifier against its model scores (F1 at threshold 3), never against people. copium adds a human check before `build` uses any score, because the set is small enough for Jordan to read.
 
-`copium calibrate <snapshot>` will pick 20 sales swipes across the score range from `tags.<strength>`: 4 from each score 1 to 5. Score 0 and the shortfall of a thin bucket fill from the nearest bucket. Within a bucket it chooses by the lowest SHA-256 of `copium-calibrate-v1:<versionId>`, so a snapshot always yields the same set. It picks only swipes whose every section passes `drop_reason`.
+`copium calibrate <snapshot>` will pick 20 sales swipes across the score range from `tags.copy_strength`: 4 from each score 1 to 5. Score 0 and the shortfall of a thin bucket fill from the nearest bucket. Within a bucket it chooses by the lowest SHA-256 of `copium-calibrate-v1:<versionId>`, so a snapshot always yields the same set. It picks only swipes whose every section passes `drop_reason`.
 
 It writes `data/calibration/<snapshot>.jsonl`, one row per swipe: `versionId`, `swipeId`, the constructor URL, and an empty `rank`. Rows are ordered by that hash, not by score, and the file holds no score, so Jordan ranks blind. He fills `rank` from 1 (strongest) to 20, with no ties.
 
@@ -166,7 +168,7 @@ The statistic is Spearman's rank correlation between his ranks and the model's s
 
 `copium build --min-score` will refuse to run unless the calibration file for the snapshot exists, is fully ranked, and clears 0.6.
 
-When ρ misses, copium revises the rubric. A Proposal names the swipes where Jordan and the model disagree most (by id), the criterion that misjudged them, and the changed wording. The prompt version moves to `v2`, constructor rescores, and a new calibration set is drawn and ranked.
+When ρ misses, copium sends constructor a needs-info item with the swipe ids where Jordan's rank and `copy_strength` disagree most. constructor revises its rubric and rescores. copium then draws a new calibration set from the rescored tags, and Jordan ranks it. copium never edits the rubric.
 
 Jordan's ranking takes about 40 to 60 minutes: 20 pages at a median of 1913 words, skimmed for 2 to 3 minutes each to judge strength, plus a few minutes to order them. This is an estimate, and the first calibration measures it.
 
@@ -176,11 +178,9 @@ In copium:
 
 ```text
 copium/
-├── prompts/
-│   └── swipe_score.md        + the rubric above, version v1, which constructor runs
 ├── copium/
-│   ├── calibrate.py          + calibration_set(records) and spearman(): writes the blind 20-swipe file from tags.<strength>, checks ρ >= 0.6
-│   ├── build.py              ~ reads tags.<strength>, drops unscored and below_min_score sales swipes from train, passes a proven market run, writes minScore and ρ
+│   ├── calibrate.py          + calibration_set(records) and spearman(): writes the blind 20-swipe file from tags.copy_strength, checks ρ >= 0.6
+│   ├── build.py              ~ reads tags.copy_strength, drops unscored and below_min_score sales swipes from train, passes a proven market run, writes minScore and ρ
 │   └── cli.py                ~ copium calibrate <snapshot>; copium build --min-score N
 ├── tests/
 │   ├── test_calibrate.py     + the set is stable per snapshot, spans the scores and hides them; spearman matches a hand-computed value
@@ -189,9 +189,9 @@ copium/
 └── README.md                 ~ copium calibrate in the command list
 ```
 
-No `copium score` command and no `data/scores.jsonl`. `copium pull` and `plan.py` do not change.
+copium gets no `copium score` command, no `data/scores.jsonl` and no rubric prompt. `copium pull` and `plan.py` do not change.
 
-In constructor, constructor's own design decides the files: the scorer, the tag and its name, and the run-length signal for sales pages if one exists.
+In constructor, constructor's own design decides the files: the rubric, the scorer, the `copy_strength` tag, and `ad_run_days` for sales pages from the Internet Archive.
 
 ## Cost
 
@@ -211,7 +211,7 @@ Jordan's calibration costs about 40 to 60 minutes per rubric version.
 ## Acceptance check
 
 1. constructor reports its library clean and in page order, and `copium pull` takes the first snapshot after it.
-2. Every unflagged `sales_page` record in that snapshot carries `tags.<strength>`, an integer from 0 to 5, and the rubric version that produced it.
-3. `copium calibrate <snapshot>` writes 20 rows to `data/calibration/<snapshot>.jsonl` with no scores in them, all from swipes whose every section passes `drop_reason`. Jordan ranks them, and Spearman's ρ between his ranks and the scores is 0.6 or higher. Below 0.6, the rubric goes to `v2` and steps 2 and 3 repeat.
+2. Every unflagged `sales_page` record in that snapshot carries `tags.copy_strength`, an integer from 0 to 5. The 127 sales pages with a `sourceUrl` carry `tags.ad_run_days` or `unknown` where the Internet Archive has no snapshot.
+3. `copium calibrate <snapshot>` writes 20 rows to `data/calibration/<snapshot>.jsonl` with no scores in them, all from swipes whose every section passes `drop_reason`. Jordan ranks them, and Spearman's ρ between his ranks and `copy_strength` is 0.6 or higher. Below 0.6, copium sends constructor the most-disagreeing swipe ids as a needs-info item, constructor revises and rescores, and steps 2 and 3 repeat.
 4. `copium build --format sales_page --min-score 3` refuses to run before step 3 passes. After it passes, `dataset.json` counts `unscored` and `below_min_score` drops and records `minScore` and ρ. No `train.jsonl` row comes from a sales swipe below 3 unless it has a proven market run. The `held_out.jsonl` row count equals a build without `--min-score`.
 5. `uv run pytest` passes, including `tests/test_calibrate.py` and the new `tests/test_build.py` cases.
