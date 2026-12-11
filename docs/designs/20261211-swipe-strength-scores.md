@@ -4,7 +4,7 @@ date: 2026-12-11
 ---
 # Swipe strength scores
 
-## The problem as Jordan sees it
+## The problem
 
 constructor keeps only swipes it counts as proven and leaves ranking them for training to copium. Today `copium build` gives every sales page the same weight. A cheap ebook funnel teaches the writer as much as a long-form letter. Nothing lets the writer learn more from the strongest copy.
 
@@ -38,49 +38,80 @@ Every other field that could hint at strength, with its distribution:
 | `channel` | `mcp` 160, `raindrop` 20, `import` 10, `web` 1 | How it was saved. |
 | `saver` | 4 values, all Jordan | Who saved it. |
 
-So no stored field separates a strong page from a weak one. The ranking has to come from reading the copy.
+So no stored field separates a strong page from a weak one today. Until a market signal exists, the ranking has to come from reading the copy.
 
 ## Solution: copy FineWeb-Edu whole
 
 FineWeb-Edu (Penedo et al., "The FineWeb Datasets", arXiv 2406.17557, and the `HuggingFaceFW/fineweb-edu` dataset card) works like this:
 
 1. A strong model (Llama-3-70B-Instruct) reads each document with one fixed prompt and scores it on an additive 0-5 rubric. Each criterion adds 1 point, and each point demands more than the one below it. The model writes a short justification of up to 100 words, then the score.
-2. The score is stored beside the document, as the `score` and `int_score` columns.
+2. The score is stored on the dataset itself, beside the document, as the `score` and `int_score` columns.
 3. Training keeps documents at or above a threshold. FineWeb-Edu keeps `int_score >= 3`, the threshold its benchmark ablations picked. It also publishes `fineweb-edu-score-2` (threshold 2) for when volume matters more.
 
-FineWeb-Edu then trains a small classifier on 450k model scores, because it scores billions of pages. copium scores 191 pages, so the planner model scores every swipe itself. That is the one deviation.
+FineWeb-Edu then trains a small classifier on 450k model scores, because it scores billions of pages. The library holds 191 sales pages, so the model scores every swipe itself. That is the one deviation.
 
-copium will do this:
+### Ownership: constructor stores the score as a swipe tag
+
+A strength score is a fact about a swipe. constructor owns swipes and their tags, the library Jordan browses, and Don's block picks. So constructor computes the score and stores it as a swipe tag, the same way FineWeb-Edu stores its score as a column beside the document.
+
+The split:
+
+| Owner | Owns |
+| --- | --- |
+| constructor | Running the scorer, the model it calls, its concurrency and resume, and the swipe tag that stores the score. The tag's name is constructor's choice. This doc writes it as `tags.<strength>`. |
+| copium | The rubric prompt, `prompts/swipe_score.md`, which constructor runs. The `--min-score` threshold in `copium build`. The calibration of the score against Jordan's ranking. |
+
+copium reads the score through `dataset.records`, like every other tag. copium never calls a model to score and keeps no score file.
 
 ```text
-data/snapshots/<time>/records.jsonl
+constructor: swipe ──scorer(prompts/swipe_score.md from copium)──> tags.<strength> = 0..5
         │
-   copium score   (planner endpoint, prompts/swipe_score.md, 2 calls at once)
+   copium pull   (dataset.records, unchanged)
         ▼
-data/scores.jsonl   key: versionId, model, promptVersion   append-only, resumable
+data/snapshots/<time>/records.jsonl   tags.<strength> beside every other tag
+        │
+   copium calibrate   ──> data/calibration/<snapshot>.jsonl   Jordan ranks 20 swipes blind
         │
    copium build --min-score 3
         ▼
-data/datasets/<name>/sft/train.jsonl   only sections of swipes scoring >= 3
+data/datasets/<name>/sft/train.jsonl      sections of swipes that pass the threshold
 data/datasets/<name>/sft/held_out.jsonl   every swipe, unchanged
 ```
 
-The unit scored is the swipe, not the section. Strength is a property of the whole argument: the promise, the proof, the offer, and the close work together. A section scored alone loses that context, and FineWeb-Edu also scores the whole document.
+The unit scored is the swipe, not the section. Strength is a property of the whole argument: the promise, the proof, the offer and the close work together. A section scored alone loses that context, and FineWeb-Edu also scores the whole document.
 
-The scorer is the same `COPIUM_PLANNER_URL`, `COPIUM_PLANNER_MODEL` and `COPIUM_PLANNER_KEY` endpoint `copium plan` uses. `copium score` will reuse `plan.py`'s semaphore of 2 in-flight calls, its one retry with the parse error, and its skip of every key `data/scores.jsonl` already holds. A stopped run resumes and never pays twice.
+### Sequence: score only clean swipes, once
 
-Each `data/scores.jsonl` row will hold `versionId`, `swipeId`, `model`, `promptVersion`, `score` (0 to 5) and `justification`. The prompt asks for one JSON object, `{"justification": "...", "score": 3}`, so the existing `response_format={"type": "json_object"}` call works unchanged. FineWeb-Edu ends with a `Educational score: <n>` line instead. JSON is the copium convention for every planner answer.
+Scanned swipes carry OCR errors, such as `|` where the copy means `I`. Web swipes carry menu text and read out of page order. A model reading them scores the scan, not the copy. constructor is re-extracting them, which gives them new versionIds, so a score taken now would attach to versions about to be replaced.
 
-`copium build` will drop, not repeat. It keeps a sales-page swipe's sections in `train` only when its score is at or above `--min-score` (default 3). This copies FineWeb-Edu's threshold exactly. Repeating strong swipes' sections was rejected for three reasons. FineWeb-Edu does not do it. Repeating a 1-epoch run's examples overfits the writer to a few pages' wording, which is the opposite of learning a style. And dropping is easy to check: the manifest says which swipes trained.
+So scoring, the calibration set and Jordan's ranking run only on the first snapshot `copium pull` takes after constructor reports its library clean and in page order. They also cover only sections that pass build's quality filters, `drop_reason(record, block)` in [20261211-build-quality-filters.md](/Users/jordan/Developer/copium/docs/designs/20261211-build-quality-filters.md). The calibration set takes only swipes whose every section passes `drop_reason`. That way nothing is scored or ranked twice.
+
+### How build uses the score
+
+`copium build` will drop, not repeat. It keeps a sales-page swipe's sections in `train` only when the swipe passes the threshold, `--min-score` (default 3). This copies FineWeb-Edu's threshold exactly.
+
+Repeating strong swipes' sections was rejected for three reasons. FineWeb-Edu does not do it. Repeating a 1-epoch run's examples overfits the writer to a few pages' wording, which is the opposite of learning a style. And dropping is easy to check: `dataset.json` says which swipes trained.
 
 Four build rules make the threshold safe:
 
-- The threshold applies to `train` only. `held_out` keeps every swipe, so the 20-draft review sample (lowest SHA-256 of `copium-review-v1:<versionId>:<blockId>`) stays the same across rounds and rounds stay comparable.
+- The threshold applies to `train` only. `held_out` keeps every swipe, so the 20-draft review sample (lowest SHA-256 of `copium-review-v1:<versionId>:<blockId>`) stays the same across rounds, and rounds stay comparable.
 - The threshold applies to `sales_page` only. Other formats have no scores yet and pass through unchanged.
-- A sales swipe with no score for the planner model and prompt version is dropped and counted as `unscored` in `dataset.json`, the same way `unplanned` sections are counted today.
-- `dataset.json` will record `minScore`, the scorer model and prompt version, and the count of kept, dropped and unscored swipes.
+- A sales swipe with no `tags.<strength>` drops as `unscored`, a reason in the drop counts that [20261211-build-quality-filters.md](/Users/jordan/Developer/copium/docs/designs/20261211-build-quality-filters.md) adds to `dataset.json`. A swipe below the threshold drops as `below_min_score`.
+- `dataset.json` will record `minScore` and the calibration's Spearman ρ.
 
-If fewer than half the 164 usable sales swipes score 3 or more, the first scoring run shows it, and the design falls back to FineWeb-Edu's own second threshold, `--min-score 2`.
+If fewer than half the usable sales swipes score 3 or more, the first clean snapshot shows it, and the threshold falls back to FineWeb-Edu's own second threshold, `--min-score 2`.
+
+## Market signal beats the model score
+
+constructor measures run length for ads, and run length is how direct response proves a control: a page that keeps running keeps making money. The orchestrator has asked constructor whether sales pages can carry a run-length signal. Today `tags.known_control`, `tags.ad_run_days` and `tags.views` are `unknown` on all 191 sales pages.
+
+Where a real market signal exists, it outranks the model score:
+
+- A swipe with a proven run passes the threshold whatever its model score. The model reads the copy. The market measured whether it sold.
+- The model score ranks only swipes with no market signal.
+- The calibration set reports a second agreement: Spearman's ρ between the market signal and the model score, on every swipe that has both. A low ρ there is a reason to revise the rubric, the same as a miss against Jordan.
+
+What counts as a proven run is constructor's definition, because constructor owns the signal. copium reads it as a tag and applies the rule above in `build`.
 
 ## Rubric draft: prompts/swipe_score.md
 
@@ -119,61 +150,68 @@ After examining the piece, answer with one JSON object and nothing else, in this
 `score` is the total points, a whole number from 0 to 5.
 ```
 
-`{{format}}` and `{{swipe}}` are the same placeholders `prompts/reverse_plan.md` fills, so `render_prompt` fills them unchanged. The justification never quotes the piece, because `data/scores.jsonl` stays git-ignored but the rule keeps swipe text out of every derived file.
+`{{format}}` and `{{swipe}}` match the placeholders in `prompts/reverse_plan.md`. constructor fills them from its own swipe. The answer is JSON, not FineWeb-Edu's closing `Educational score: <n>` line, because JSON is the convention for every planner answer in copium. The prompt's `version` travels with the score, so constructor can store which rubric version produced each tag value.
 
 ## Calibration: the scores must agree with Jordan
 
-A 0-5 score from the planner model means nothing until it agrees with what Jordan calls strong copy. FineWeb-Edu checked its classifier against its model scores (F1 at threshold 3), never against people. copium adds a human check before `build` uses any score, because the set is small enough for Jordan to read.
+A 0-5 score from a model means nothing until it agrees with what Jordan calls strong copy. FineWeb-Edu checked its classifier against its model scores (F1 at threshold 3), never against people. copium adds a human check before `build` uses any score, because the set is small enough for Jordan to read.
 
-The calibration set is 20 sales swipes picked across the score range. `copium score --calibrate` will take 4 swipes from each score 1 to 5 (scores 0 and the shortfall of a thin bucket fill from the nearest bucket), choosing within a bucket by the lowest SHA-256 of `copium-calibrate-v1:<versionId>`, so the same prompt version always picks the same set.
+`copium calibrate <snapshot>` will pick 20 sales swipes across the score range from `tags.<strength>`: 4 from each score 1 to 5. Score 0 and the shortfall of a thin bucket fill from the nearest bucket. Within a bucket it chooses by the lowest SHA-256 of `copium-calibrate-v1:<versionId>`, so a snapshot always yields the same set. It picks only swipes whose every section passes `drop_reason`.
 
-It writes `data/calibration/<model>-<promptVersion>.jsonl`, one row per swipe: `versionId`, `swipeId`, the constructor URL, and an empty `rank`. Rows are ordered by that hash, not by score, and the file holds no score, so Jordan ranks blind. He fills `rank` from 1 (strongest) to 20, with no ties.
+It writes `data/calibration/<snapshot>.jsonl`, one row per swipe: `versionId`, `swipeId`, the constructor URL, and an empty `rank`. Rows are ordered by that hash, not by score, and the file holds no score, so Jordan ranks blind. He fills `rank` from 1 (strongest) to 20, with no ties.
 
-The statistic is Spearman's rank correlation between his ranks and the model's scores. Model ties take their average rank, the standard tie rule. The bar is ρ ≥ 0.6. With 20 items, ρ ≥ 0.45 is already significant at p < 0.05, and 0.6 is the conventional lower edge of a strong correlation, so passing means the rubric orders copy the way Jordan does, not by chance.
+The statistic is Spearman's rank correlation between his ranks and the model's scores. Model ties take their average rank, the standard tie rule. The bar is ρ ≥ 0.6. With 20 items, ρ ≥ 0.45 is already significant at p < 0.05, and 0.6 is the conventional lower edge of a strong correlation. Passing means the rubric orders copy the way Jordan does, not by chance.
 
-`copium build --min-score` will refuse to run unless the calibration file for the scorer's model and prompt version exists, is fully ranked, and clears 0.6. `dataset.json` will record ρ.
+`copium calibrate` also reports ρ between the model score and the market signal on every swipe that has both, once constructor stores one.
 
-When ρ misses, the rubric is revised: a Proposal names the swipes where Jordan and the model disagree most (by id), the criterion that misjudged them, and the changed wording. The prompt version moves to `v2`, `copium score` scores all swipes again under the new key, and a new calibration file is drawn and ranked. Old rows stay in `data/scores.jsonl` for comparison, as old plans do.
+`copium build --min-score` will refuse to run unless the calibration file for the snapshot exists, is fully ranked, and clears 0.6.
+
+When ρ misses, copium revises the rubric. A Proposal names the swipes where Jordan and the model disagree most (by id), the criterion that misjudged them, and the changed wording. The prompt version moves to `v2`, constructor rescores, and a new calibration set is drawn and ranked.
 
 Jordan's ranking takes about 40 to 60 minutes: 20 pages at a median of 1913 words, skimmed for 2 to 3 minutes each to judge strength, plus a few minutes to order them. This is an estimate, and the first calibration measures it.
 
 ## Files it changes
 
+In copium:
+
 ```text
 copium/
 ├── prompts/
-│   └── swipe_score.md        + the rubric above, version v1
+│   └── swipe_score.md        + the rubric above, version v1, which constructor runs
 ├── copium/
-│   ├── score.py              + score(records, data_dir, fmt="sales_page"): reuses plan.py's ask, retry, IN_FLIGHT and held-key skip
-│   │                           + calibration_set() and spearman(): writes the 20-swipe file, checks ρ >= 0.6
-│   ├── plan.py               ~ the request loop moves to a shared helper both commands call, so there is one way to call the planner
-│   ├── build.py              ~ reads data/scores.jsonl, filters train by --min-score, writes minScore and swipe counts to dataset.json
-│   └── cli.py                ~ copium score [--limit N] [--format F] [--calibrate]; copium build --min-score N
+│   ├── calibrate.py          + calibration_set(records) and spearman(): writes the blind 20-swipe file from tags.<strength>, checks ρ >= 0.6
+│   ├── build.py              ~ reads tags.<strength>, drops unscored and below_min_score sales swipes from train, passes a proven market run, writes minScore and ρ
+│   └── cli.py                ~ copium calibrate <snapshot>; copium build --min-score N
 ├── tests/
-│   ├── test_score.py         + fake planner: append-only rows, resume skips held keys, a bad answer retried once;
-│   │                           calibration set is stable per version and hides scores; spearman matches a hand-computed value
-│   └── test_build.py         ~ below-threshold swipe leaves train, stays in held_out; unscored swipe counted; refuses without a passing calibration
-├── ARCHITECTURE.md           ~ data flow gains score and data/scores.jsonl; a Decision for the threshold and train-only rule
-└── README.md                 ~ copium score in the command list
+│   ├── test_calibrate.py     + the set is stable per snapshot, spans the scores and hides them; spearman matches a hand-computed value
+│   └── test_build.py         ~ below-threshold swipe leaves train and stays in held_out; unscored swipe counted; proven run passes at any score; refuses without a passing calibration
+├── ARCHITECTURE.md           ~ data flow gains calibrate; a Decision for the threshold, the train-only rule and constructor owning the score
+└── README.md                 ~ copium calibrate in the command list
 ```
+
+No `copium score` command and no `data/scores.jsonl`. `copium pull` and `plan.py` do not change.
+
+In constructor, constructor's own design decides the files: the scorer, the tag and its name, and the run-length signal for sales pages if one exists.
 
 ## Cost
 
-Scoring is one call per swipe:
+Scoring is one model call per swipe, run by constructor:
 
-- The 164 unflagged sales swipes `build` can use: 164 calls.
-- All 191 sales swipes, if Jordan wants flagged ones scored too: 191 calls.
+- The 164 unflagged sales swipes in today's snapshot: 164 calls. The clean snapshot's count replaces this.
+- All 191 sales swipes: 191 calls.
 
-Input size: the 164 swipes hold 419488 words, about 560k input tokens, median 1913 words per page, longest 13487 words, so every page fits one call without cutting. Output is about 150 tokens per call.
+Input size: the 164 swipes hold 419488 words, about 560k input tokens, median 1913 words per page, longest 13487 words. Every page fits one call without cutting. Output is about 150 tokens per call.
 
-Time at 2 calls at once: `plans.jsonl` has no timestamps, so per-call latency is an estimate, not a measurement. At 20 to 30 seconds per call (a 2.5k-token median input and a short answer from a frontier model), 191 calls take 96 rounds of 2, about 32 to 48 minutes. 164 calls take about 27 to 41 minutes. The calls go through Jordan's cli-proxy-api subscription, so there is no per-token charge.
+Time: `plans.jsonl` has no timestamps, so per-call latency is an estimate, not a measurement. At 20 to 30 seconds per call and 2 calls at once, the limit on the shared subscription endpoint, 191 calls take 96 rounds of 2, about 32 to 48 minutes. 164 calls take about 27 to 41 minutes. A subscription endpoint has no per-token charge.
 
-A repeat run after a prompt version change costs the same again. A new snapshot costs one call per new swipe version only.
+A rubric version change costs the same again. A new snapshot costs one call per new swipe version only.
+
+Jordan's calibration costs about 40 to 60 minutes per rubric version.
 
 ## Acceptance check
 
-1. `copium score --limit 4` on the real snapshot appends 4 rows to `data/scores.jsonl`, each with an integer `score` from 0 to 5 and a justification of 100 words or fewer.
-2. Running it again with no limit skips those 4 and scores the rest. `data/scores.jsonl` then holds exactly one row per unflagged sales swipe for the model and `v1`.
-3. `copium score --calibrate` writes 20 rows to `data/calibration/<model>-v1.jsonl` with no scores in them. Jordan ranks them, and Spearman's ρ between his ranks and the scores is 0.6 or higher. Below 0.6, the rubric goes to `v2` and steps 1 to 3 repeat.
-4. `copium build --min-score 3` refuses to run before step 3 passes. After it passes, it writes a dataset whose `dataset.json` shows kept, dropped and unscored sales swipes. No `train.jsonl` row comes from a sales swipe scoring below 3. `held_out.jsonl` row count equals a build without `--min-score`.
-5. `uv run pytest` passes, including `tests/test_score.py` and the new `tests/test_build.py` cases.
+1. constructor reports its library clean and in page order, and `copium pull` takes the first snapshot after it.
+2. Every unflagged `sales_page` record in that snapshot carries `tags.<strength>`, an integer from 0 to 5, and the rubric version that produced it.
+3. `copium calibrate <snapshot>` writes 20 rows to `data/calibration/<snapshot>.jsonl` with no scores in them, all from swipes whose every section passes `drop_reason`. Jordan ranks them, and Spearman's ρ between his ranks and the scores is 0.6 or higher. Below 0.6, the rubric goes to `v2` and steps 2 and 3 repeat.
+4. `copium build --format sales_page --min-score 3` refuses to run before step 3 passes. After it passes, `dataset.json` counts `unscored` and `below_min_score` drops and records `minScore` and ρ. No `train.jsonl` row comes from a sales swipe below 3 unless it has a proven market run. The `held_out.jsonl` row count equals a build without `--min-score`.
+5. `uv run pytest` passes, including `tests/test_calibrate.py` and the new `tests/test_build.py` cases.
