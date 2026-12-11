@@ -4,14 +4,22 @@ import os
 import sys
 from pathlib import Path
 
+import yaml
 from openai import AsyncOpenAI
 
-PROMPT_VERSION = "v1"
 PROMPT_PATH = Path(__file__).parent.parent / "prompts" / "reverse_plan.md"
 IN_FLIGHT = 2
 MIN_WORDS = 20
 PIECE_FIELDS = {"audience", "offer", "angle"}
 SECTION_FIELDS = {"goal", "points", "tone", "words"}
+
+
+def read_prompt():
+    _, front, body = PROMPT_PATH.read_text().split("---\n", 2)
+    return yaml.safe_load(front)["version"], body.lstrip()
+
+
+PROMPT_VERSION, PROMPT_TEMPLATE = read_prompt()
 
 
 def word_count(text):
@@ -79,7 +87,7 @@ def pending_sections(records, held, model, limit=None, fmt=None):
 
 
 async def plan_sections(sections, client, model, plans_path):
-    template = PROMPT_PATH.read_text()
+    template = PROMPT_TEMPLATE
     gate = asyncio.Semaphore(IN_FLIGHT)
     failures = []
 

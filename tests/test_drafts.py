@@ -1,12 +1,12 @@
 import json
 
 from copium import drafts
-from copium.build import writer_messages
+from copium.build import writer_prompt
 from tests.fake_planner import written_plan
 
 
 def sft_example(block_id):
-    return {"swipeId": 1, "versionId": 10, "blockId": block_id, "messages": writer_messages(written_plan(), f"Real section {block_id}.")}
+    return {"swipeId": 1, "versionId": 10, "blockId": block_id, "prompt": writer_prompt(written_plan()), "completion": [{"role": "assistant", "content": f"Real section {block_id}."}]}
 
 
 def dataset(tmp_path, train_ids, held_out_ids):

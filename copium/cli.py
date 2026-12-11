@@ -19,8 +19,8 @@ def run_plan(args):
 
 def run_build(args):
     records = constructor.read_snapshot(args.snapshot)
-    dataset, counts = build.build(args.snapshot, records, args.data, args.name)
-    print(f"{dataset}: {counts['train']} train, {counts['held_out']} held_out")
+    dataset, counts = build.build(args.snapshot, records, args.data, args.name, args.planner_model)
+    print(f"{dataset}: {counts['train']} train, {counts['held_out']} held_out, {counts['unplanned']} skipped without a plan")
 
 
 def run_drafts(args):
@@ -42,6 +42,7 @@ def parser():
     build_command = commands.add_parser("build", help="build the SFT dataset from a snapshot and data/plans.jsonl")
     build_command.add_argument("snapshot")
     build_command.add_argument("--name", required=True)
+    build_command.add_argument("--planner-model", help="use only this planner model's plans, default $COPIUM_PLANNER_MODEL")
     build_command.set_defaults(func=run_build)
     drafts_command = commands.add_parser("drafts", help="draft each SFT example with the SFT adapter into DPO pairs")
     drafts_command.add_argument("name", help="dataset name under data/datasets")

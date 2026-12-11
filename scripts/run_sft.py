@@ -9,7 +9,7 @@ def parse(argv=None):
 
 def main(data_args, training_args, model_args):
     training_args.model_init_kwargs = {**(training_args.model_init_kwargs or {}), "revision": model_args.model_revision, "dtype": model_args.dtype, "attn_implementation": model_args.attn_implementation}
-    splits = load_splits(data_args).select_columns(["messages"])
+    splits = load_splits(data_args).select_columns(["prompt", "completion"])
     trainer = SFTTrainer(
         model=model_args.model_name_or_path,
         args=training_args,

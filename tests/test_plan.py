@@ -44,6 +44,7 @@ def test_the_prompt_carries_the_whole_swipe_and_names_the_section(planner, tmp_p
     assert swipe["blocks"][1]["text"] in prompt
     assert "section 1001, a hook section" in prompt
     assert "{{" not in prompt
+    assert not prompt.startswith("---")
     assert planner.requests[0]["model"] == "invented-model"
 
 

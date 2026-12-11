@@ -17,7 +17,6 @@ learning_rate: 1.0e-3
 lr_scheduler_type: constant
 warmup_steps: 0
 max_length: 512
-assistant_only_loss: false
 logging_steps: 1
 eval_strategy: "no"
 save_strategy: "no"

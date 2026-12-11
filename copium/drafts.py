@@ -31,14 +31,12 @@ def read_jsonl(path):
 
 
 def preference_pair(example, draft):
-    prompt = [m for m in example["messages"] if m["role"] != "assistant"]
-    chosen = [m for m in example["messages"] if m["role"] == "assistant"]
     return {
         "swipeId": example["swipeId"],
         "versionId": example["versionId"],
         "blockId": example["blockId"],
-        "prompt": prompt,
-        "chosen": chosen,
+        "prompt": example["prompt"],
+        "chosen": example["completion"],
         "rejected": [{"role": "assistant", "content": draft}],
     }
 
@@ -47,7 +45,7 @@ def draft_split(sft_path, dpo_path, write, limit=None):
     held = {(p["versionId"], p["blockId"]) for p in read_jsonl(dpo_path)}
     pending = [e for e in read_jsonl(sft_path) if (e["versionId"], e["blockId"]) not in held][:limit]
     for example in pending:
-        draft = write([m for m in example["messages"] if m["role"] != "assistant"])
+        draft = write(example["prompt"])
         with dpo_path.open("a") as pairs:
             pairs.write(json.dumps(preference_pair(example, draft), ensure_ascii=False) + "\n")
     return len(pending)
