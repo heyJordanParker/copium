@@ -14,7 +14,7 @@ tests/test_plan.py:129: AssertionError
 
 Runs 1 to 6 passed (66 tests in runs 1 to 3, 81 in runs 4 to 6, because another agent added tests meanwhile). Run 6 ran under 4 `yes > /dev/null` processes. Run 7 ran unloaded. The loop stopped at the first failure.
 
-This test also explains the earlier failures with no name, including the one closed as wontfix in `docs/designs/20261211-flaky-test-after-uv-lock.md`: its 4 parametrized cases each make the same race, and none of them depends on load.
+The earlier failures with no name, including the one closed as wontfix in `docs/designs/20261211-flaky-test-after-uv-lock.md`, left no log, so no run ties them to this test. This test's 4 parametrized cases each make the same race, and none of them depends on load.
 
 ## Root cause
 
