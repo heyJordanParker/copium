@@ -27,7 +27,7 @@ def test_pull_pages_every_record_into_a_snapshot(fake, tmp_path):
     snapshot = constructor.pull(tmp_path, pause=no_pause)
     lines = (snapshot / "records.jsonl").read_text().splitlines()
     assert [json.loads(line) for line in lines] == RECORDS
-    assert fake.calls == [{"cursor": None, "limit": 100}, {"cursor": 2, "limit": 100}, {"cursor": 4, "limit": 100}]
+    assert fake.calls == [{"cursor": 0, "limit": 100}, {"cursor": 2, "limit": 100}, {"cursor": 4, "limit": 100}]
     assert no_pause.waits == [1.0, 1.0]
 
 

@@ -14,9 +14,9 @@ class FakeConstructor:
         server.tool(name="dataset.records")(self.dataset_records)
         self.app = self.require_token(server.streamable_http_app())
 
-    def dataset_records(self, cursor: int | None = None, limit: int = 100) -> dict:
+    def dataset_records(self, cursor: int = 0, limit: int = 100) -> dict:
         self.calls.append({"cursor": cursor, "limit": limit})
-        start = cursor or 0
+        start = cursor
         end = start + min(limit, self.page_size)
         return {"records": self.records[start:end], "nextCursor": end if end < len(self.records) else None}
 

@@ -30,7 +30,8 @@ async def fetch_records(url, token, pause=asyncio.sleep):
                 await session.initialize()
                 cursor = None
                 while True:
-                    result = await session.call_tool("dataset.records", {"cursor": cursor, "limit": PAGE_SIZE})
+                    arguments = {"limit": PAGE_SIZE} if cursor is None else {"cursor": cursor, "limit": PAGE_SIZE}
+                    result = await session.call_tool("dataset.records", arguments)
                     page = tool_answer(result)
                     records.extend(page["records"])
                     cursor = page["nextCursor"]
