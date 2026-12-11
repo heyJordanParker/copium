@@ -2,7 +2,7 @@ import argparse
 
 import sys
 
-from copium import constructor, plan
+from copium import build, constructor, plan
 
 
 def run_pull(args):
@@ -17,6 +17,12 @@ def run_plan(args):
         sys.exit(1)
 
 
+def run_build(args):
+    records = constructor.read_snapshot(args.snapshot)
+    dataset, counts = build.build(args.snapshot, records, args.data, args.name)
+    print(f"{dataset}: {counts['train']} train, {counts['held_out']} held_out")
+
+
 def parser():
     root = argparse.ArgumentParser(prog="copium")
     root.add_argument("--data", default="data", help="data folder, default ./data")
@@ -28,6 +34,10 @@ def parser():
     plan_command.add_argument("--limit", type=int, help="plan at most N new sections")
     plan_command.add_argument("--format", help="plan only swipes of this format")
     plan_command.set_defaults(func=run_plan)
+    build_command = commands.add_parser("build", help="build the SFT dataset from a snapshot and data/plans.jsonl")
+    build_command.add_argument("snapshot")
+    build_command.add_argument("--name", required=True)
+    build_command.set_defaults(func=run_build)
     return root
 
 
