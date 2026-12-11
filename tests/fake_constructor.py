@@ -1,10 +1,7 @@
-import socket
-import threading
-import time
-
-import uvicorn
 from mcp.server.mcpserver import MCPServer
 from starlette.responses import JSONResponse
+
+from tests.serve import serve
 
 
 class FakeConstructor:
@@ -35,17 +32,9 @@ class FakeConstructor:
         return guarded
 
     def __enter__(self):
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            port = probe.getsockname()[1]
-        self.server = uvicorn.Server(uvicorn.Config(self.app, host="127.0.0.1", port=port, log_level="error"))
-        self.thread = threading.Thread(target=self.server.run, daemon=True)
-        self.thread.start()
-        while not self.server.started:
-            time.sleep(0.01)
-        self.url = f"http://127.0.0.1:{port}/mcp"
+        self.serving = serve(self.app)
+        self.url = self.serving.__enter__() + "/mcp"
         return self
 
     def __exit__(self, *exc):
-        self.server.should_exit = True
-        self.thread.join()
+        self.serving.__exit__(*exc)
