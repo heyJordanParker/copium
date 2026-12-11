@@ -5,11 +5,12 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from mcp import ClientSession
+from mcp import ClientSession, MCPError
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
 DEFAULT_URL = "https://swipes.parkerlabs.co/mcp"
-PAGE_SIZE = 100
+PAGE_SIZE = 20
+SSE_EVENT_LIMIT = 1048576
 PAGE_PAUSE_SECONDS = 1.0
 
 
@@ -21,18 +22,32 @@ def tool_answer(result):
     return json.loads(result.content[0].text)
 
 
-async def fetch_records(url, token, pause=asyncio.sleep):
+def is_oversized(error):
+    return "Server-sent event exceeded" in str(error)
+
+
+async def fetch_page(session, cursor):
+    limit = PAGE_SIZE
+    while True:
+        arguments = {"limit": limit} if cursor is None else {"cursor": cursor, "limit": limit}
+        try:
+            return tool_answer(await session.call_tool("dataset.records", arguments))
+        except MCPError as error:
+            if not is_oversized(error) or limit == 1:
+                raise
+            limit = max(1, limit // 2)
+
+
+async def fetch_records(url, token, pause=asyncio.sleep, sse_event_limit=SSE_EVENT_LIMIT):
     headers = {"Authorization": f"Bearer {token}"}
     records = []
     async with create_mcp_http_client(headers=headers) as http:
-        async with streamable_http_client(url, http_client=http) as (read, write):
+        async with streamable_http_client(url, http_client=http, max_sse_event_size=sse_event_limit) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 cursor = None
                 while True:
-                    arguments = {"limit": PAGE_SIZE} if cursor is None else {"cursor": cursor, "limit": PAGE_SIZE}
-                    result = await session.call_tool("dataset.records", arguments)
-                    page = tool_answer(result)
+                    page = await fetch_page(session, cursor)
                     records.extend(page["records"])
                     cursor = page["nextCursor"]
                     if cursor is None:
@@ -67,10 +82,10 @@ def write_snapshot(data_dir, records, url, pulled_at):
     return target
 
 
-def pull(data_dir, pause=asyncio.sleep):
+def pull(data_dir, pause=asyncio.sleep, sse_event_limit=SSE_EVENT_LIMIT):
     url = os.environ.get("COPIUM_CONSTRUCTOR_URL", DEFAULT_URL)
     token = os.environ["COPIUM_CONSTRUCTOR_TOKEN"]
-    records = asyncio.run(fetch_records(url, token, pause))
+    records = asyncio.run(fetch_records(url, token, pause, sse_event_limit))
     return write_snapshot(data_dir, records, url, datetime.now(timezone.utc))
 
 
