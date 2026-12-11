@@ -2,7 +2,7 @@ import argparse
 
 import sys
 
-from copium import build, constructor, plan
+from copium import build, constructor, drafts, plan
 
 
 def run_pull(args):
@@ -23,6 +23,11 @@ def run_build(args):
     print(f"{dataset}: {counts['train']} train, {counts['held_out']} held_out")
 
 
+def run_drafts(args):
+    written = drafts.drafts(args.data, args.name, drafts.adapter_writer(args.adapter, args.max_new_tokens), args.limit)
+    print(f"drafted {written['train']} train, {written['held_out']} held_out")
+
+
 def parser():
     root = argparse.ArgumentParser(prog="copium")
     root.add_argument("--data", default="data", help="data folder, default ./data")
@@ -38,6 +43,12 @@ def parser():
     build_command.add_argument("snapshot")
     build_command.add_argument("--name", required=True)
     build_command.set_defaults(func=run_build)
+    drafts_command = commands.add_parser("drafts", help="draft each SFT example with the SFT adapter into DPO pairs")
+    drafts_command.add_argument("name", help="dataset name under data/datasets")
+    drafts_command.add_argument("--adapter", required=True, help="the SFT adapter folder run_sft.py saved")
+    drafts_command.add_argument("--limit", type=int, help="draft at most N new examples per split")
+    drafts_command.add_argument("--max-new-tokens", type=int, default=drafts.MAX_NEW_TOKENS)
+    drafts_command.set_defaults(func=run_drafts)
     return root
 
 
