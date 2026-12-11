@@ -12,6 +12,8 @@ IN_FLIGHT = 2
 MIN_WORDS = 20
 PIECE_FIELDS = {"audience", "offer", "angle"}
 SECTION_FIELDS = {"goal", "points", "tone", "words"}
+ATTEMPTS = 2
+PLAN_ERRORS = (ValueError, KeyError, TypeError, AttributeError)
 
 
 def read_prompt():
@@ -55,8 +57,15 @@ def is_text(value):
     return isinstance(value, str) and value.strip() != ""
 
 
+def first_json_object(answer):
+    start = answer.find("{")
+    if start == -1:
+        raise ValueError("the answer holds no JSON object")
+    return json.JSONDecoder().raw_decode(answer, start)[0]
+
+
 def parse_plan(answer, record, block):
-    written = json.loads(answer)
+    written = first_json_object(answer)
     piece, section = written["piece"], written["section"]
     if set(piece) != PIECE_FIELDS or set(section) != SECTION_FIELDS:
         raise ValueError(f"plan fields are {sorted(piece)} and {sorted(section)}")
@@ -91,18 +100,27 @@ async def plan_sections(sections, client, model, plans_path):
     gate = asyncio.Semaphore(IN_FLIGHT)
     failures = []
 
-    async def plan_one(record, block):
+    async def ask(messages):
         async with gate:
-            reply = await client.chat.completions.create(
-                model=model,
-                messages=[{"role": "user", "content": render_prompt(template, record, block)}],
-                response_format={"type": "json_object"},
-            )
-        try:
-            plan = parse_plan(reply.choices[0].message.content, record, block)
-        except (ValueError, KeyError, TypeError, AttributeError) as error:
-            failures.append((record["versionId"], block["id"], str(error)))
-            print(f"version {record['versionId']} block {block['id']}: {error}", file=sys.stderr)
+            reply = await client.chat.completions.create(model=model, messages=messages, response_format={"type": "json_object"})
+        return reply.choices[0].message.content
+
+    async def plan_one(record, block):
+        messages = [{"role": "user", "content": render_prompt(template, record, block)}]
+        for attempt in range(ATTEMPTS):
+            answer = await ask(messages)
+            try:
+                plan = parse_plan(answer, record, block)
+                break
+            except PLAN_ERRORS as error:
+                problem = str(error)
+                messages += [
+                    {"role": "assistant", "content": answer},
+                    {"role": "user", "content": f"That answer is not a valid plan: {problem}. Answer again with the one JSON object in the shape asked for, and nothing else."},
+                ]
+        else:
+            failures.append((record["versionId"], block["id"], problem))
+            print(f"version {record['versionId']} block {block['id']}: {problem}", file=sys.stderr)
             return
         row = {"versionId": record["versionId"], "blockId": block["id"], "model": model, "promptVersion": PROMPT_VERSION, "swipeId": record["swipeId"], "plan": plan}
         with plans_path.open("a") as plans:

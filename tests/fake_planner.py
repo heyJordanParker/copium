@@ -16,7 +16,7 @@ def written_plan(words=42):
 
 
 class FakePlanner:
-    def __init__(self, answer=lambda prompt: json.dumps(written_plan()), key="invented-key"):
+    def __init__(self, answer=lambda messages: json.dumps(written_plan()), key="invented-key"):
         self.answer = answer
         self.key = key
         self.requests = []
@@ -33,7 +33,7 @@ class FakePlanner:
         self.most_in_flight = max(self.most_in_flight, self.in_flight)
         await asyncio.sleep(0.02)
         self.in_flight -= 1
-        content = self.answer(body["messages"][0]["content"])
+        content = self.answer(body["messages"])
         return JSONResponse({
             "id": "invented",
             "object": "chat.completion",

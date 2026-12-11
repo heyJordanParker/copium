@@ -76,20 +76,58 @@ def test_format_filter_plans_only_that_format(planner, tmp_path):
     assert {r["swipeId"] for r in plans_in(tmp_path)} == {2}
 
 
+def use_planner(monkeypatch, fake):
+    monkeypatch.setenv("COPIUM_PLANNER_URL", fake.url)
+    monkeypatch.setenv("COPIUM_PLANNER_MODEL", "invented-model")
+    monkeypatch.setenv("COPIUM_PLANNER_KEY", "invented-key")
+
+
+VALID = json.dumps(written_plan())
+SWAPPED = json.dumps({"piece": {**written_plan()["section"], "angle": "x"}, "section": written_plan()["piece"]})
+
+
+@pytest.mark.parametrize("answer", [
+    "Here is the plan:\n" + VALID,
+    VALID + "\n\nThis plan keeps the otters in focus.",
+    "```json\n" + VALID + "\n```",
+])
+def test_the_first_json_object_in_the_answer_is_the_plan(tmp_path, monkeypatch, answer):
+    with FakePlanner(answer=lambda messages: answer) as fake:
+        use_planner(monkeypatch, fake)
+        assert plan.plan([record(1)], tmp_path, limit=1) == (1, [])
+    assert len(fake.requests) == 1
+    assert plans_in(tmp_path)[0]["plan"]["section"]["goal"] == written_plan()["section"]["goal"]
+
+
+@pytest.mark.parametrize("bad, reason", [
+    ('{"piece": {"audience": "a" "offer": "b"}}', "Expecting ',' delimiter"),
+    (SWAPPED, "plan fields are"),
+    (json.dumps(written_plan(words="many")), "plan words must be a positive whole number"),
+])
+def test_a_bad_answer_is_asked_once_more_with_the_error(tmp_path, monkeypatch, bad, reason):
+    with FakePlanner(answer=lambda messages: bad if len(messages) == 1 else VALID) as fake:
+        use_planner(monkeypatch, fake)
+        assert plan.plan([record(1)], tmp_path, limit=1) == (1, [])
+    first, retry = fake.requests
+    assert retry["messages"][:2] == [first["messages"][0], {"role": "assistant", "content": bad}]
+    assert retry["messages"][2]["role"] == "user"
+    assert reason in retry["messages"][2]["content"]
+    assert len(plans_in(tmp_path)) == 1
+
+
 @pytest.mark.parametrize("answer", [
     "not json",
     json.dumps({"piece": {}, "section": {}}),
-    json.dumps(written_plan(words="many")),
+    SWAPPED,
     json.dumps({**written_plan(), "section": {**written_plan()["section"], "points": []}}),
 ])
-def test_an_invalid_answer_is_reported_and_left_unheld(tmp_path, monkeypatch, answer):
-    with FakePlanner(answer=lambda prompt: answer) as fake:
-        monkeypatch.setenv("COPIUM_PLANNER_URL", fake.url)
-        monkeypatch.setenv("COPIUM_PLANNER_MODEL", "invented-model")
-        monkeypatch.setenv("COPIUM_PLANNER_KEY", "invented-key")
+def test_an_answer_still_invalid_after_one_retry_is_reported_and_left_unheld(tmp_path, monkeypatch, answer):
+    with FakePlanner(answer=lambda messages: answer) as fake:
+        use_planner(monkeypatch, fake)
         planned, failures = plan.plan([record(1)], tmp_path)
     assert planned == 0
     assert [(v, b) for v, b, _ in failures] == [(10, 1001), (10, 1002)]
+    assert len(fake.requests) == 4
     assert not (tmp_path / "plans.jsonl").exists() or plans_in(tmp_path) == []
 
 
