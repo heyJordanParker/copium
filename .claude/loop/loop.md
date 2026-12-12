@@ -39,7 +39,7 @@ A round item is named `Round <n> on <dataset>`. Its life:
 - jarvis approved, on 2026-12-11, one cloud round per fully marked review page, run by /round. Jordan set the $22 cap himself and reviews each round's page after it opens, so a round inside the cap runs without him. scripts/cloud_sft.sh refuses to rent when the Vast credit is under $3.
 - Total Vast spend stays within $22 of the $25 credit. tick.py flags credit under $3. No round starts below that.
 - A smoke round (5 steps, 3 drafts, under $1) runs first whenever `scripts/cloud_sft.sh`, `scripts/remote_sft.sh`, `scripts/run_sft.py`, `copium/drafts.py`, `pyproject.toml`, or `uv.lock` changed since the last passing smoke.
-- No GPU runs before Jordan's marks land on the previous page. Round 2 is the exception jarvis set on 2026-12-11: it runs once constructor reports its library clean and in page order and the rebuilt dataset passes build's quality filters.
+- No GPU runs before Jordan's marks land on the previous page. Round 2 is the exception jarvis set on 2026-12-11: it runs once constructor reports its library clean and in page order and the rebuilt dataset passes build's quality filters. It spends nothing until jarvis confirms constructor's passing list from after its full fold recapture (jarvis, 2026-12-12).
 - Every instance is destroyed the moment its round ends, and `vastai show instances` lists 0 before the tick ends.
 - Never push, commit swipe text, or write to constructor's library. constructor's data changes only through constructor; copium reaches it with messages to its session. Every swipe, plan, dataset, mark, and adapter stays under `data/` and `outputs/`.
 
@@ -53,6 +53,6 @@ Every Decision written into a design or a task.md names its Precedent, the one e
 ## Reports
 
 - jarvis (session d784a290) hears when a round trains, when its page opens, and when a step fails twice the same way, each with the Vast spend so far. Use `cmod sessions send d784a290 "<report>"`.
-- When a report to jarvis bounces, write it to `docs/agents/<YYYYMMDD>-round-<n>/status.md` and resend it at the next tick.
+- Every report to jarvis goes by mail, never a status file. A bounced mail is resent at the next tick. (jarvis, 2026-12-12)
 - Never message Jordan. jarvis owns that.
 - A correction from Jordan or jarvis goes through /remember in the turn it arrives.

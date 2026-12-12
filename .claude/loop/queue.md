@@ -18,6 +18,9 @@
 - next census: constructor 17739: census lists are now immutable, /tmp/census-passing-<HHMM>.json (12:33 UTC list is census-passing-1233.json, the 80 copium holds). constructor builds a fix for carousel and marquee clones, re-cuts the 19 swipes with repeats after its next layout release, and sends a new list where every id has 0 repeats. Round 2 builds from that list; the 19 swipes' sections get replanned after their re-cut
 - planned: 2026-12-12 ~15:00Z, copium plan --swipes on the 80 census pages: 1942 sections planned, 1 failed (version 30423 block 68044, answer fields split across two objects after one retry); a rerun plans only that one
 - decided: Jordan 2026-12-12 15:25Z: the build keeps refusing repeats and non-English sections until the quality is high; no compromise. Round 2 builds only from a passing list whose every page has 0 repeats
+- list: constructor 17863 published /tmp/census-passing-1535.json (61 pages, 0 repeats, 0 non-English outside testimonials), copied to data/census-passing-1535.json. Next: pull, plan --swipes, build sales-v2, smoke, round 2 on the 27B. The other 19 wait for the library
+- hold: jarvis 17876: no smoke and no round 2 on census-passing-1535; those pages predate constructor's fold fixes (06e1686, vips-dom-18) and miss folded text such as FAQ answers (swipe 87 block 72403). Spend nothing until jarvis confirms constructor's list after its full recapture. Free work (pull, plan, build counts) continues
+- rehearsed: snapshot 2026-12-12T154116Z, plan --swipes census-passing-1535 (15 new sections, 0 failed), counting build in mktemp passed the refusing checks: 909 train, 52 held_out, 61 swipes. Swipe 87 block 72403 confirmed as 3 FAQ questions with no answers (16 words). Waits for jarvis to confirm constructor's post-recapture list
 
 ## The writer copies OCR errors from the swipes ('| know', 'Counteri.ntuitive')
 - source: round 1 drafts; jarvis, 2026-12-11: take it to constructor
