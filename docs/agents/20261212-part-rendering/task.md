@@ -36,3 +36,5 @@ Process:
 4. Reply only once, when you finish or are blocked: `DONE <report.md path>` or `BLOCKED <the one thing you need>`. Send it with `cmod sessions send d7522ce2 "<reply>"`.
 
 Queue:
+- From the copy-parts report: `star_rows` still reads block text, so a rated quote inside a lead drops the block, against the design. Make `star_rows` read only non-testimonial parts, with a test that a lead holding a starred testimonial part builds.
+- copium/review.py is the review lane's file. Leave it alone; it switches to `parse_page` in its own brief after this lands.
