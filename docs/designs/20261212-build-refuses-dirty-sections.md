@@ -17,7 +17,7 @@ constructor owns cleaning the library. copium's job is to refuse dirty input lou
 
 | check | fails when |
 |---|---|
-| `not_english` | fastText `lid.176` gives English a probability under 0.18 |
+| `not_english` | fastText `lid.176` gives English a probability under 0.18, on any section whose type is not `testimonials` (jarvis, message 17706: a customer quote may be in any language) |
 | `repeat` | the section's text, with whitespace collapsed and case folded, equals an earlier such section of the same swipe version |
 
 If any section fails, build exits non-zero and writes nothing under `data/datasets/<name>/`. It prints one line per offender to stderr, sorted by swipe id, then version id, then block id:
