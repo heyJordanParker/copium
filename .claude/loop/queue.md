@@ -190,27 +190,30 @@
 ## Round 3 trains on copy parts instead of whole blocks
 - source: jarvis 17719: constructor will split each block into copy parts (pre-head, headline, deck, subhead, body copy, bullets, testimonial, pull quote, caption, call to action, P.S.); round 2 trains on today's blocks
 - lane: builder
-- stage: intake
+- stage: closed
 - evidence: waits for constructor's design; then report to jarvis what build and the planner change, with cost
+- superseded: jarvis 18036 moved copy parts into round 2, built and verified
 
 ## The writer never sees a page whole
 - source: jarvis 17965, 18001, 18010
-- stage: build
+- stage: ship
 - outcome: brief
 - design: docs/designs/20261212-whole-page-examples.md (approved by jarvis 18010; the review page change waits for Jordan through jarvis)
 - brief: docs/agents/20261212-whole-page/task.md
+- verified 2026-12-12 and pushed; ships in round 2 once constructor's sweep lands
 
 ## The planner and build read blocks that constructor's sweep splits into copy parts
 - source: jarvis 18036
-- stage: build
+- stage: ship
 - outcome: brief
 - design: docs/designs/20261212-copy-parts.md (approved by jarvis 18070; shape from constructor 18056)
 - brief: docs/agents/20261212-copy-parts/task.md, builder lane, after the whole-page brief
 - scope: planner and build adapt to ordered copy parts (pre_head, headline, deck, subhead, body_copy, bullet, testimonial, pull_quote, caption, call_to_action, ps); five block types leave block_types (pre_headline, headline, subheadline, call_to_action, ps); the English check runs per part with testimonial parts exempt. Report changes and cost to jarvis once the shape lands. Brief goes in the builder's next task.md after the whole-page brief
+- verified 2026-12-12 and pushed; ships in round 2 once constructor's sweep lands
 
 ## Jordan's review page scores whole held-out pages
 - source: jarvis 18066 (Jordan's criteria)
-- stage: build
+- stage: ship
 - outcome: brief
 - design: docs/designs/20261212-review-page.md
 - brief: docs/agents/20261212-review-page/task.md, a review lane (copium/review.py, tests/test_review.py, .claude/loop/tick.py, .claude/skills/verify/features/review.md) started once the whole-page brief lands, since that brief touches tests/test_review.py
@@ -218,17 +221,20 @@
 - fixed: jarvis 18150's four fixes landed in docs/agents/20261212-review-page-2 (3bfe85f); jarvis accepted the original column (18212); section plans as rows landed (18226). Open: draft column via parse_page (review-parse, running), real swept page screenshots (about 2026-12-14)
 - constructor 18177: records gain title, site and url (the swipe page with its screenshot), live soon; the first real swept long page arrives about 2026-12-14 morning UTC, with copy parts (sweep step 5 of 6). Until then the proof is an invented 3,000-word page in the parts shape
 - next: jarvis sees the fixed screenshots before Jordan
+- verified 2026-12-12 and pushed; ships in round 2 once constructor's sweep lands
 
 ## test_pull's oversized-page test failed once
 - source: review lane report, docs/agents/20261212-review-page/report.md (tests/test_pull.py::test_an_oversized_page_is_asked_again_with_half_the_limit failed with "Server-sent event exceeded the 7000 byte limit" during a full run at about 17:50Z)
-- stage: intake
+- stage: closed
 - evidence: the orchestrator reran tests/test_pull.py 5 times at about 18:00Z: 6 passed each time. A flaky test; triage reproduces it under load, as the earlier test_plan flake was (completion order)
+- root cause: not a flake. The copy-parts brief made fixture records carry parts, doubling the oversized record past the test's 7000-byte limit while the review lane ran the suite; the builder shrank it to 450 words (docs/agents/20261212-copy-parts/report.md). 149 pass since
 
 ## The writer cannot tell which copy part it writes
 - source: jarvis 18161, 18169
-- stage: build
+- stage: ship
 - outcome: brief
 - design: docs/designs/20261212-copy-parts.md, last amendment (approved by jarvis 18169)
 - brief: docs/agents/20261212-part-rendering/task.md, builder lane, after the copy-parts brief returns DONE
 - next: send jarvis the whole-list round-trip count when the sweep lands
 - planner v3: every swept page is replanned at prompt v3 once the sweep lands (plans are keyed by prompt version)
+- verified 2026-12-12 and pushed; ships in round 2 once constructor's sweep lands
