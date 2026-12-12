@@ -2,7 +2,9 @@
 
 ## Lanes
 
-- builder: session 9d4da248-827d-4657-8e5b-62239aa78977 | files: copium/**, scripts/**, recipes/**, prompts/**, tests/**, pyproject.toml, uv.lock, README.md, ARCHITECTURE.md | next: docs/agents/20261212-qwen27b-recipe/task.md (running)
+- review: session 271ac569-6828-48f2-8e57-e565eefcb2ae | files: copium/review.py, tests/test_review.py, .claude/loop/tick.py, .claude/skills/verify/features/review.md | next: docs/agents/20261212-review-page/task.md (running)
+
+- builder: session 9d4da248-827d-4657-8e5b-62239aa78977 | files: copium/**, scripts/**, recipes/**, prompts/**, tests/**, pyproject.toml, uv.lock, README.md, ARCHITECTURE.md | next: docs/agents/20261212-copy-parts/task.md (running)
 
 ## Round 2 on a fresh, clean snapshot
 - source: jarvis 2026-12-11 message 17144: Jordan does not mark the round 1 page; round 2 waits until constructor reports its library clean and in page order, then rebuilds from a fresh snapshot, trains, and opens a new 20-section page. No GPU before the rebuild; the $22 cap stands.
@@ -190,3 +192,26 @@
 - lane: builder
 - stage: intake
 - evidence: waits for constructor's design; then report to jarvis what build and the planner change, with cost
+
+## The writer never sees a page whole
+- source: jarvis 17965, 18001, 18010
+- stage: build
+- outcome: brief
+- design: docs/designs/20261212-whole-page-examples.md (approved by jarvis 18010; the review page change waits for Jordan through jarvis)
+- brief: docs/agents/20261212-whole-page/task.md
+
+## The planner and build read blocks that constructor's sweep splits into copy parts
+- source: jarvis 18036
+- stage: build
+- outcome: brief
+- design: docs/designs/20261212-copy-parts.md (approved by jarvis 18070; shape from constructor 18056)
+- brief: docs/agents/20261212-copy-parts/task.md, builder lane, after the whole-page brief
+- scope: planner and build adapt to ordered copy parts (pre_head, headline, deck, subhead, body_copy, bullet, testimonial, pull_quote, caption, call_to_action, ps); five block types leave block_types (pre_headline, headline, subheadline, call_to_action, ps); the English check runs per part with testimonial parts exempt. Report changes and cost to jarvis once the shape lands. Brief goes in the builder's next task.md after the whole-page brief
+
+## Jordan's review page scores whole held-out pages
+- source: jarvis 18066 (Jordan's criteria)
+- stage: build
+- outcome: brief
+- design: docs/designs/20261212-review-page.md
+- brief: docs/agents/20261212-review-page/task.md, a review lane (copium/review.py, tests/test_review.py, .claude/loop/tick.py, .claude/skills/verify/features/review.md) started once the whole-page brief lands, since that brief touches tests/test_review.py
+- next: jarvis sees the screenshots before Jordan

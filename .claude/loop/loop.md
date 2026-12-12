@@ -41,14 +41,14 @@ A round item is named `Round <n> on <dataset>`. Its life:
 - A smoke round (5 steps, 3 drafts, under $1) runs first whenever `scripts/cloud_sft.sh`, `scripts/remote_sft.sh`, `scripts/run_sft.py`, `copium/drafts.py`, `pyproject.toml`, or `uv.lock` changed since the last passing smoke.
 - No GPU runs before Jordan's marks land on the previous page. Round 2 is the exception jarvis set on 2026-12-11: it runs once constructor reports its library clean and in page order and the rebuilt dataset passes build's quality filters. It spends nothing until jarvis confirms constructor's passing list from after its full fold recapture (jarvis, 2026-12-12).
 - Every instance is destroyed the moment its round ends, and `vastai show instances` lists 0 before the tick ends.
-- Never push, commit swipe text, or write to constructor's library. constructor's data changes only through constructor; copium reaches it with messages to its session. Every swipe, plan, dataset, mark, and adapter stays under `data/` and `outputs/`.
+- Push `main` to GitHub after each verified change, so the code on GitHub is never behind (Jordan, 2026-12-12). Never commit swipe text or write to constructor's library. constructor's data changes only through constructor; copium reaches it with messages to its session. Every swipe, plan, dataset, mark, and adapter stays under `data/` and `outputs/`.
 
 ## Decisions
 
 A quality gate is never relaxed, worked around, or traded to unblock a round. The build refuses until the data is high quality, and the round waits. (Jordan, 2026-12-12)
 
 
-Every Decision written into a design or a task.md names its Precedent, the one established system it copies, and the first-principles reason it raises the writer's copy quality. The FineWeb-Edu citation in docs/designs/20261211-swipe-strength-scores.md is the bar: the system, what it does, and why that holds for copium's data. (jarvis, 2026-12-12)
+Every Decision written into a design or a task.md names its Precedent, read from the Precedent's own paper or code for how it actually trains or runs, the one established system it copies, and the first-principles reason it raises the writer's copy quality. The FineWeb-Edu citation in docs/designs/20261211-swipe-strength-scores.md is the bar: the system, what it does, and why that holds for copium's data. (jarvis, 2026-12-12)
 
 ## Reports
 
