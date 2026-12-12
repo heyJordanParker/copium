@@ -1,6 +1,7 @@
 import json
 import re
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,7 +26,7 @@ def minutes_since(stamp):
 
 
 def lanes(text):
-    return [(m["lane"], m["session"]) for m in re.finditer(r"^- (?P<lane>[\w-]+): session (?P<session>[0-9a-f-]+)", text, re.M)]
+    return [(m["lane"], m["session"], "(running)" in m["next"].partition("next:")[2]) for m in re.finditer(r"^- (?P<lane>[\w-]+): session (?P<session>[0-9a-f-]+)(?P<next>.*)$", text, re.M)]
 
 
 def stage_counts(text):
@@ -49,7 +50,7 @@ def review_report(dataset, adapter):
 
 
 def main():
-    text = QUEUE.read_text()
+    text = Path(sys.argv[1] if len(sys.argv) > 1 else QUEUE).read_text()
     with ThreadPoolExecutor() as pool:
         instances = pool.submit(run, ["vastai", "show", "instances", "--raw"])
         user = pool.submit(run, ["vastai", "show", "user", "--raw"])
@@ -59,10 +60,10 @@ def main():
 
     print("LANES:")
     running = {s["id"]: s for s in sessions} if isinstance(sessions, list) else {}
-    for lane, session in lanes(text):
+    for lane, session, busy in lanes(text):
         entry = next((s for key, s in running.items() if key.startswith(session)), None)
         status = (entry or {}).get("process", {}).get("status")
-        if entry is None or status != "running":
+        if entry is None or status != "running" or not busy:
             line = f"idle {minutes_since(entry['lastAt']) if entry else '?'} min"
             if re.search(rf"^- lane: {re.escape(lane)}\n- stage: build", text, re.M):
                 act.append(f"lane {lane} is idle with a brief in build: hand it the batch")
