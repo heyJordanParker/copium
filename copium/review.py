@@ -1,151 +1,371 @@
-import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from html import escape
+from pathlib import Path
+from urllib.parse import urlparse
 
-from starlette.applications import Starlette
-from starlette.responses import HTMLResponse, JSONResponse
-from starlette.routing import Route
-
+from copium.constructor import read_snapshot
 from copium.drafts import read_jsonl
 
-SAMPLE_SIZE = 20
+QUESTIONS = [
+    {"name": "score", "kind": "rating", "values": [1, 2, 3, 4, 5, 6, 7], "page": "required"},
+    {"name": "vs_original", "kind": "label", "values": ["worse", "about_the_same", "better"], "page": "required"},
+    {"name": "flags", "kind": "multi_label", "values": ["ignores_the_plan", "makes_things_up"], "page": "optional"},
+    {"name": "comment", "kind": "text", "page": "optional"},
+]
+SEPARATOR = re.compile(r"^---$", re.M)
+PIECE_LABELS = (("audience", "Audience"), ("awareness", "Awareness"), ("offer", "Offer"), ("angle", "Angle"))
+PART_TAGS = {
+    "pre_head": ("p", "pre-head"),
+    "headline": ("h1", None),
+    "deck": ("p", "deck"),
+    "subhead": ("h2", None),
+    "body_copy": ("p", None),
+    "caption": ("p", "caption"),
+    "call_to_action": ("p", "cta"),
+    "ps": ("p", "ps"),
+}
 
 
-def review_sample(dpo_held_out, size=SAMPLE_SIZE):
-    return sorted(dpo_held_out, key=lambda pair: hashlib.sha256(f"copium-review-v1:{pair['versionId']}:{pair['blockId']}".encode()).hexdigest())[:size]
+def sections(text):
+    return [part.strip() for part in SEPARATOR.split(text)]
 
 
-def mark(dataset, pair, label, reason, adapter):
-    line = {
+def words(value):
+    return value.replace("_", " ")
+
+
+def plain(value):
+    text = str(value).replace("_", " ").replace("-", " ")
+    return text[:1].upper() + text[1:]
+
+
+def lines_html(text):
+    return "<br>".join(escape(line) for line in text.split("\n"))
+
+
+def part_html(part):
+    kind, text = part["type"], lines_html(part["text"])
+    if kind in ("testimonial", "pull_quote"):
+        by = f"<footer>{escape(part['by'])}</footer>" if part.get("by") else ""
+        return f'<blockquote class="{kind.replace("_", "-")}"><p>{text}</p>{by}</blockquote>'
+    tag, css = PART_TAGS.get(kind, ("p", None))
+    text = f"<strong>{text}</strong>" if kind == "call_to_action" else text
+    return f"<{tag}{f' class=\"{css}\"' if css else ''}>{text}</{tag}>"
+
+
+def parts_html(parts):
+    out, bullets = [], []
+    for part in [*parts, None]:
+        if part is not None and part["type"] == "bullet":
+            bullets.append(part)
+            continue
+        if bullets:
+            tag = "ol" if bullets[0].get("number") is not None else "ul"
+            items = "".join(f"<li{f' value=\"{b['number']}\"' if b.get('number') is not None else ''}>{lines_html(b['text'])}</li>" for b in bullets)
+            out.append(f"<{tag}>{items}</{tag}>")
+            bullets = []
+        if part is not None:
+            out.append(part_html(part))
+    return "".join(out)
+
+
+def text_parts(text):
+    return [{"type": "body_copy", "text": paragraph.strip()} for paragraph in text.split("\n\n") if paragraph.strip()]
+
+
+def letters(text):
+    return re.sub(r"[\W_]+", "", text)
+
+
+def block_letters(block):
+    return letters("".join(f"{part.get('number') or ''}{part['text']}{part.get('by') or ''}" for part in block["parts"]))
+
+
+def original_parts(text, record):
+    block = next((b for b in record.get("blocks", []) if b.get("parts") and block_letters(b) == letters(text)), None)
+    return block["parts"] if block else text_parts(text)
+
+
+def records(dataset):
+    manifest = dataset / "dataset.json"
+    if not manifest.exists():
+        return {}
+    snapshot = dataset.parents[1] / "snapshots" / Path(json.loads(manifest.read_text())["snapshot"]).name
+    if not snapshot.exists():
+        return {}
+    return {record["versionId"]: record for record in read_snapshot(snapshot)}
+
+
+def held_out_pages(dataset, adapter):
+    return [pair for pair in read_jsonl(dataset / "dpo" / "held_out.jsonl") if pair["adapter"] == adapter]
+
+
+def page_plan(pair):
+    return json.loads(pair["prompt"][-1]["content"])
+
+
+def answer_error(responses, section):
+    if not isinstance(responses, dict):
+        return "responses must be an object keyed by question name"
+    questions = {question["name"]: question for question in QUESTIONS}
+    unknown = set(responses) - set(questions)
+    if unknown:
+        return f"unknown questions: {', '.join(sorted(unknown))}"
+    for name, question in questions.items():
+        if name not in responses:
+            if section is None and question["page"] == "required":
+                return f"{name} is required for a page"
+            continue
+        value = responses[name]
+        if question["kind"] in ("rating", "label") and (value not in question["values"] or isinstance(value, bool)):
+            return f"{name} must be one of {question['values']}"
+        if question["kind"] == "multi_label" and not (isinstance(value, list) and len(set(value)) == len(value) and set(value) <= set(question["values"])):
+            return f"{name} must be a list of distinct values from {question['values']}"
+        if question["kind"] == "text" and not isinstance(value, str):
+            return f"{name} must be text"
+    return None
+
+
+def answer(dataset, pair, section, responses):
+    draft, original = pair["rejected"][0]["content"], pair["chosen"][0]["content"]
+    row = {
+        "adapter": pair["adapter"],
+        "swipeId": pair["swipeId"],
         "versionId": pair["versionId"],
-        "blockId": pair["blockId"],
-        "adapter": adapter,
-        "prompt": pair["prompt"],
-        "completion": pair["rejected"],
-        "label": label,
-        "reason": reason,
-        "markedAt": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "section": section,
+        "responses": responses,
+        "plan": page_plan(pair) if section is None else (page_plan(pair)["sections"][section:section + 1] or [None])[0],
+        "draft": draft if section is None else sections(draft)[section],
+        "original": original if section is None else (sections(original)[section:section + 1] or [""])[0],
+        "submittedAt": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    with (dataset / "marks.jsonl").open("a") as marks_file:
-        marks_file.write(json.dumps(line, ensure_ascii=False) + "\n")
-    return line
+    with (dataset / "reviews.jsonl").open("a") as reviews_file:
+        reviews_file.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return row
 
 
-def marks(dataset, adapter):
-    return {(line["versionId"], line["blockId"]): line for line in read_jsonl(dataset / "marks.jsonl") if line["adapter"] == adapter}
+def answers(dataset, adapter):
+    return {(row["versionId"], row["section"]): row for row in read_jsonl(dataset / "reviews.jsonl") if row["adapter"] == adapter}
+
+
+def report(dataset, adapter):
+    pages = held_out_pages(dataset, adapter)
+    saved = answers(dataset, adapter)
+    scored = [saved[(pair["versionId"], None)]["responses"] for pair in pages if (pair["versionId"], None) in saved]
+    flags = next(question["values"] for question in QUESTIONS if question["name"] == "flags")
+    return {
+        "pages": len(pages),
+        "scored": len(scored),
+        "meanScore": sum(r["score"] for r in scored) / len(scored) if scored else None,
+        "aboutTheSameOrBetter": sum(r["vs_original"] in ("about_the_same", "better") for r in scored) / len(scored) if scored else None,
+        "flags": {flag: sum(flag in r.get("flags", []) for r in scored) for flag in flags},
+    }
+
+
+def report_line(numbers):
+    mean = "-" if numbers["meanScore"] is None else f"{numbers['meanScore']:.1f}"
+    share = "-" if numbers["aboutTheSameOrBetter"] is None else f"{numbers['aboutTheSameOrBetter']:.0%}"
+    flags = ", ".join(f"{words(flag)} {count}" for flag, count in numbers["flags"].items())
+    return f"{numbers['scored']} of {numbers['pages']} pages scored, mean {mean}, {share} about the same or better, {flags}"
 
 
 PAGE = """<!doctype html>
 <meta charset="utf-8">
-<title>copium review: {name}</title>
+<title>{name} review</title>
 <style>
-body {{ font: 15px/1.5 system-ui, sans-serif; max-width: 1400px; margin: 0 auto; padding: 24px; background: #f6f6f4; color: #222; }}
-header {{ position: sticky; top: 0; background: #f6f6f4; padding: 8px 0 12px; border-bottom: 1px solid #ddd; z-index: 1; }}
+body {{ font: 15px/1.5 system-ui, sans-serif; max-width: 1400px; margin: 0 auto; padding: 0 24px 24px; background: #f6f6f4; color: #222; }}
+header {{ position: sticky; top: 0; background: #f6f6f4; padding: 12px 0; border-bottom: 1px solid #ddd; z-index: 1; }}
 h1 {{ font-size: 20px; margin: 0; }}
 .card {{ background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 16px 20px; margin: 20px 0; }}
-.card.good {{ border-left: 6px solid #2e7d32; }}
-.card.bad {{ border-left: 6px solid #c62828; }}
-.texts {{ display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }}
-h2 {{ font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #666; margin: 0 0 6px; }}
-dl {{ margin: 0; }} dt {{ font-weight: 600; }} dd {{ margin: 0 0 6px; }}
-.text {{ white-space: pre-wrap; }}
-form {{ display: flex; gap: 8px; align-items: center; margin-top: 14px; }}
-textarea {{ flex: 1; font: inherit; min-height: 2.6em; }}
+.card.scored {{ border-left: 6px solid #2e7d32; }}
+.top {{ display: flex; justify-content: space-between; color: #666; font-size: 13px; }}
+h2 {{ font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #666; margin: 12px 0 6px; }}
+dl {{ margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; }} dt {{ font-weight: 600; }} dd {{ margin: 0; }}
+.note {{ background: #fff4d6; padding: 6px 10px; border-radius: 6px; margin: 8px 0; }}
+.row {{ display: grid; grid-template-columns: 1fr 1fr; gap: 16px; border-top: 1px solid #eee; padding: 10px 0; }}
+.planned {{ grid-column: 1 / 3; color: #555; font-size: 13px; }}
+.copy h1 {{ font-size: 24px; line-height: 1.25; margin: .2em 0 .4em; }}
+.copy h2 {{ font-size: 19px; text-transform: none; letter-spacing: 0; color: #222; margin: .6em 0 .3em; }}
+.copy h3 {{ font-size: 16px; margin: .6em 0 .3em; }}
+.copy p {{ margin: 0 0 .7em; }}
+.copy ol, .copy ul {{ margin: 0 0 .7em; padding-left: 1.5em; }}
+.copy li {{ margin: .2em 0; }}
+.copy blockquote {{ margin: .4em 0 .9em; padding: .4em 1em; border-left: 3px solid #c9b98f; background: #fbf8f1; font-style: italic; }}
+.copy blockquote p {{ margin: 0; }}
+.copy blockquote footer {{ font-style: normal; color: #555; font-size: 14px; margin-top: 4px; }}
+.copy blockquote.pull-quote {{ font-size: 18px; border-left-color: #999; background: none; }}
+.copy p.pre-head {{ text-transform: uppercase; letter-spacing: .06em; font-size: 12px; color: #8a6d1d; margin-bottom: .2em; }}
+.copy p.deck {{ font-size: 18px; color: #444; }}
+.copy p.caption {{ font-style: italic; color: #666; font-size: 13px; }}
+.copy p.ps {{ border-top: 1px dashed #ddd; padding-top: .5em; }}
+.copy p.cta {{ text-align: center; background: #fff4d6; border: 1px solid #e6cf8a; border-radius: 6px; padding: 10px 14px; margin: 1em 0; }}
+.links {{ font-size: 13px; }} .links a {{ color: #1a5fb4; margin-right: 14px; }}
+h3.title {{ font-size: 18px; margin: 4px 0 0; }} .brand {{ color: #666; font-size: 14px; }}
+.draft {{ cursor: pointer; border-radius: 6px; padding: 4px 6px; margin: -4px -6px; }}
+.draft:hover {{ background: #f0f4ff; }}
+.draft.scored {{ box-shadow: inset 3px 0 #2e7d32; }}
+form {{ display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; background: #fafafa; border: 1px solid #eee; border-radius: 6px; padding: 10px 12px; margin-top: 10px; }}
+form.section {{ grid-column: 1 / 3; }}
+form[hidden] {{ display: none; }}
+fieldset {{ border: 0; padding: 0; margin: 0; display: flex; gap: 8px; align-items: center; }}
+legend {{ float: left; font-weight: 600; margin-right: 4px; }}
+textarea {{ flex: 1 1 240px; font: inherit; min-height: 2.4em; }}
 button {{ font: inherit; padding: 6px 14px; border: 1px solid #aaa; border-radius: 6px; background: #fff; cursor: pointer; }}
-button[value=good].on {{ background: #2e7d32; color: #fff; }}
-button[value=bad].on {{ background: #c62828; color: #fff; }}
+button:disabled {{ opacity: .5; cursor: default; }}
 .saved {{ color: #666; font-size: 13px; }}
 </style>
-<header><h1>{name}</h1><div>adapter {adapter} · <span id="count">{marked}</span> of {total} marked</div></header>
+<header><h1>{name}</h1><div><span id="report">{report}</span></div></header>
 {cards}
 <script>
+const QUESTIONS = {questions};
+document.querySelectorAll(".draft").forEach(draft => draft.onclick = () => {{
+  const form = document.getElementById(draft.dataset.form);
+  form.hidden = !form.hidden;
+}});
 document.querySelectorAll("form").forEach(form => {{
-  form.querySelectorAll("button[value]").forEach(button => button.onclick = () => {{
-    form.querySelectorAll("button[value]").forEach(other => other.classList.toggle("on", other === button));
-  }});
+  const submit = form.querySelector("button[type=submit]");
+  const responses = () => {{
+    const out = {{}};
+    for (const q of QUESTIONS) {{
+      if (q.kind === "multi_label") out[q.name] = [...form.querySelectorAll(`input[name=${{q.name}}]:checked`)].map(i => i.value);
+      else if (q.kind === "text") {{ if (form[q.name].value.trim()) out[q.name] = form[q.name].value; }}
+      else {{
+        const picked = form.querySelector(`input[name=${{q.name}}]:checked`);
+        if (picked) out[q.name] = q.kind === "rating" ? Number(picked.value) : picked.value;
+      }}
+    }}
+    return out;
+  }};
+  const required = () => form.dataset.section !== "" ? [] : QUESTIONS.filter(q => q.page === "required").map(q => q.name);
+  const update = () => submit.disabled = required().some(name => !(name in responses()));
+  form.oninput = update;
+  update();
   form.onsubmit = async event => {{
     event.preventDefault();
-    const chosen = form.querySelector("button.on");
-    if (!chosen) return form.querySelector(".saved").textContent = "Pick Good or Bad first";
-    const response = await fetch("/marks", {{method: "POST", headers: {{"content-type": "application/json"}}, body: JSON.stringify({{
-      versionId: Number(form.dataset.version), blockId: Number(form.dataset.block), label: chosen.value === "good", reason: form.reason.value}})}});
+    const response = await fetch("/reviews", {{method: "POST", headers: {{"content-type": "application/json"}}, body: JSON.stringify({{
+      versionId: Number(form.dataset.version), section: form.dataset.section === "" ? null : Number(form.dataset.section), responses: responses()}})}});
     if (!response.ok) return form.querySelector(".saved").textContent = "Not saved: " + await response.text();
-    const line = await response.json();
-    const card = form.closest(".card");
-    if (!card.classList.contains("good") && !card.classList.contains("bad")) document.getElementById("count").textContent++;
-    card.classList.remove("good", "bad");
-    card.classList.add(line.label ? "good" : "bad");
-    form.querySelector(".saved").textContent = "Saved " + (line.label ? "Good" : "Bad") + " at " + line.markedAt;
+    location.reload();
   }};
 }});
 </script>
 """
 
-CARD = """<section class="card {state}">
-<div class="texts">
-<div><h2>Plan</h2><dl>{plan}</dl></div>
-<div><h2>Real section</h2><div class="text">{real}</div></div>
-<div><h2>Draft</h2><div class="text">{draft}</div></div>
-</div>
-<form data-version="{versionId}" data-block="{blockId}">
-<button type="button" value="good" class="{good}">Good</button>
-<button type="button" value="bad" class="{bad}">Bad</button>
-<textarea name="reason" placeholder="Why">{reason}</textarea>
-<button type="submit">Save</button>
-<span class="saved">{saved}</span>
-</form>
-</section>"""
 
-PLAN_FIELDS = (("piece", ("format", "audience", "awareness", "offer", "angle")), ("section", ("type", "goal", "points", "tone", "words")))
+def question_html(question, responses, page):
+    name, value = question["name"], responses.get(question["name"])
+    label = words(name)
+    if question["kind"] == "text":
+        return f'<textarea name="{name}" placeholder="{escape(label.capitalize())}">{escape(value or "")}</textarea>'
+    kind = "checkbox" if question["kind"] == "multi_label" else "radio"
+    chosen = value if isinstance(value, list) else [value]
+    inputs = "".join(f'<label><input type="{kind}" name="{name}" value="{option}"{" checked" if option in chosen else ""}> {words(str(option))}</label>' for option in question["values"])
+    legend = "" if kind == "checkbox" else f"<legend>{escape(label)}{' *' if page and question['page'] == 'required' else ''}</legend>"
+    return f"<fieldset>{legend}{inputs}</fieldset>"
 
 
-def plan_html(plan):
+def section_line(number, planned):
+    if planned is None:
+        return f"Section {number}: not in the plan."
+    parts = [f"Section {number}: {plain(planned['type'])}." if planned.get("type") else f"Section {number}."]
+    if planned.get("goal"):
+        parts.append(f"Goal: {planned['goal']}.")
+    if planned.get("points"):
+        parts.append(f"Points: {'; '.join(map(str, planned['points']))}.")
+    if planned.get("parts"):
+        parts.append(f"Parts: {', '.join(plain(part) for part in planned['parts'])}.")
+    if planned.get("tone"):
+        parts.append(f"Tone: {planned['tone']}.")
+    if planned.get("words"):
+        parts.append(f"About {planned['words']} words.")
+    return " ".join(parts)
+
+
+def form_html(pair, section, saved, form_id=None):
+    responses = saved["responses"] if saved else {}
+    fields = "".join(question_html(question, responses, section is None) for question in QUESTIONS)
+    note = f"Saved at {saved['submittedAt']}" if saved else ""
+    name = "Submit page" if section is None else f"Submit section {section + 1}"
+    attributes = f'class="section" id="{form_id}" hidden' if section is not None else 'class="page"'
+    return f'<form {attributes} data-version="{pair["versionId"]}" data-section="{"" if section is None else section}">{fields}<button type="submit">{name}</button><span class="saved">{note}</span></form>'
+
+
+def piece_html(piece):
+    return "".join(f"<dt>{label}</dt><dd>{escape(plain(piece[key]) if key == 'awareness' else str(piece[key]))}</dd>" for key, label in PIECE_LABELS if piece.get(key))
+
+
+def heading_html(record):
+    source = record.get("sourceUrl")
+    title = record.get("title") or (urlparse(source).hostname if source else None) or "Untitled page"
+    brand = f'<div class="brand">{escape(record["site"])}</div>' if record.get("site") else ""
+    links = [f'<a href="{escape(source)}">Original page</a>'] if source else []
+    if record.get("url"):
+        links.append(f'<a href="{escape(record["url"])}">Swipe and screenshot</a>')
+    return f'<h3 class="title">{escape(title)}</h3>{brand}<div class="links">{"".join(links)}</div>'
+
+
+def card_html(index, pair, saved, record):
+    plan = page_plan(pair)
+    planned = plan.get("sections", [])
+    draft, original = sections(pair["rejected"][0]["content"]), sections(pair["chosen"][0]["content"])
+    page_answer = saved.get((pair["versionId"], None))
+    section_scores = sum((pair["versionId"], i) in saved for i in range(len(draft)))
+    note = f'<div class="note">The draft has {len(draft)} sections and the plan has {len(planned)}. Draft sections are scored by their own index.</div>' if len(draft) != len(planned) else ""
     rows = []
-    for part, fields in PLAN_FIELDS:
-        for field in fields:
-            value = plan.get(part, {}).get(field)
-            if value is None:
-                continue
-            shown = "<ul>" + "".join(f"<li>{escape(str(point))}</li>" for point in value) + "</ul>" if isinstance(value, list) else escape(str(value))
-            rows.append(f"<dt>{part} {field}</dt><dd>{shown}</dd>")
-    return "".join(rows)
-
-
-def card_html(pair, saved):
-    label = saved["label"] if saved else None
-    return CARD.format(
-        state={True: "good", False: "bad", None: ""}[label],
-        plan=plan_html(json.loads(pair["prompt"][-1]["content"])),
-        real=escape(pair["chosen"][0]["content"]),
-        draft=escape(pair["rejected"][0]["content"]),
-        versionId=pair["versionId"],
-        blockId=pair["blockId"],
-        good="on" if label is True else "",
-        bad="on" if label is False else "",
-        reason=escape(saved["reason"]) if saved else "",
-        saved=f"Saved {'Good' if label else 'Bad'} at {saved['markedAt']}" if saved else "",
-    )
+    for i in range(max(len(draft), len(original))):
+        form_id = f"page{index}-section{i + 1}"
+        section_answer = saved.get((pair["versionId"], i))
+        plan_line = f'<div class="planned">{escape(section_line(i + 1, planned[i] if i < len(planned) else None))}</div>'
+        draft_cell = (
+            f'<div class="draft copy{" scored" if section_answer else ""}" data-form="{form_id}" title="Click to score section {i + 1}">{parts_html(text_parts(draft[i]))}</div>'
+            if i < len(draft) else "<div></div>"
+        )
+        original_cell = f'<div class="copy">{parts_html(original_parts(original[i], record))}</div>' if i < len(original) else "<div></div>"
+        section_form = form_html(pair, i, section_answer, form_id) if i < len(draft) else ""
+        rows.append(f'<div class="row">{plan_line}{draft_cell}{original_cell}{section_form}</div>')
+    return f"""<section class="card{" scored" if page_answer else ""}" id="page{index}">
+<div class="top"><span>Page {index} · {len(planned)} sections</span><span>{"page scored" if page_answer else "page not scored"} · {section_scores} of {len(draft)} sections scored</span></div>
+{heading_html(record)}
+<h2>Plan</h2><dl>{piece_html(plan.get("piece", {}))}</dl>
+{note}
+<div class="row"><h2>Draft (click a section to score it)</h2><h2>Original</h2></div>
+{"".join(rows)}
+<h2>Page</h2>
+{form_html(pair, None, page_answer)}
+</section>"""
 
 
 def app(dataset, adapter):
-    sample = review_sample([pair for pair in read_jsonl(dataset / "dpo" / "held_out.jsonl") if pair["adapter"] == adapter])
-    by_key = {(pair["versionId"], pair["blockId"]): pair for pair in sample}
+    from starlette.applications import Starlette
+    from starlette.responses import HTMLResponse, JSONResponse
+    from starlette.routing import Route
+
+    pages = held_out_pages(dataset, adapter)
+    by_version = {pair["versionId"]: pair for pair in pages}
+    by_record = records(dataset)
+    round_name = plain(Path(adapter).name)
 
     async def page(request):
-        saved = marks(dataset, adapter)
-        cards = "\n".join(card_html(pair, saved.get(key)) for key, pair in by_key.items())
-        marked = sum(key in saved for key in by_key)
-        return HTMLResponse(PAGE.format(name=escape(dataset.name), adapter=escape(adapter), marked=marked, total=len(sample), cards=cards))
+        saved = answers(dataset, adapter)
+        cards = "\n".join(card_html(index, pair, saved, by_record.get(pair["versionId"], {})) for index, pair in enumerate(pages, 1))
+        return HTMLResponse(PAGE.format(name=escape(round_name), report=escape(report_line(report(dataset, adapter))), cards=cards, questions=json.dumps(QUESTIONS)))
 
     async def save(request):
         body = await request.json()
-        pair = by_key.get((body.get("versionId"), body.get("blockId")))
-        if pair is None or not isinstance(body.get("label"), bool):
-            return JSONResponse({"error": "versionId and blockId must name a pair on the page, and label must be true or false"}, status_code=400)
-        return JSONResponse(mark(dataset, pair, body["label"], str(body.get("reason", "")), adapter))
+        pair = by_version.get(body.get("versionId"))
+        if pair is None:
+            return JSONResponse({"error": "versionId must name a page on the review page"}, status_code=400)
+        section = body.get("section")
+        if section is not None and (not isinstance(section, int) or isinstance(section, bool) or not 0 <= section < len(sections(pair["rejected"][0]["content"]))):
+            return JSONResponse({"error": "section must be null for the page or the index of a draft section"}, status_code=400)
+        error = answer_error(body.get("responses"), section)
+        if error:
+            return JSONResponse({"error": error}, status_code=400)
+        return JSONResponse(answer(dataset, pair, section, body["responses"]))
 
-    return Starlette(routes=[Route("/", page), Route("/marks", save, methods=["POST"])])
+    return Starlette(routes=[Route("/", page), Route("/reviews", save, methods=["POST"])])
 
 
 def serve(dataset, adapter, port=8000):

@@ -3,12 +3,16 @@ from pathlib import Path
 
 from copium.build import SPLITS
 
-MAX_NEW_TOKENS = 1024
+MAX_NEW_TOKENS = 22528
 BATCH_SIZE = 16
 
 
 def render(tokenizer, prompts):
     return tokenizer.apply_chat_template(prompts, add_generation_prompt=True, enable_thinking=False, padding=True, return_tensors="pt", return_dict=True)
+
+
+def eos_ids(eos):
+    return eos if isinstance(eos, list) else [eos]
 
 
 def adapter_writer(adapter, max_new_tokens=MAX_NEW_TOKENS, batch_size=BATCH_SIZE):
@@ -24,7 +28,9 @@ def adapter_writer(adapter, max_new_tokens=MAX_NEW_TOKENS, batch_size=BATCH_SIZE
         inputs = render(tokenizer, prompts).to(model.device)
         with torch.no_grad():
             output = model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=True, temperature=0.7, top_p=0.9, pad_token_id=tokenizer.pad_token_id)
-        return [draft.strip() for draft in tokenizer.batch_decode(output[:, inputs["input_ids"].shape[1]:], skip_special_tokens=True)]
+        written = output[:, inputs["input_ids"].shape[1]:]
+        ends = set(eos_ids(model.generation_config.eos_token_id))
+        return [{"text": tokenizer.decode(ids, skip_special_tokens=True).strip(), "finished": bool(ends & set(ids.tolist()))} for ids in written]
 
     write.batch_size = batch_size
     return write
@@ -41,16 +47,16 @@ def preference_pair(example, draft, adapter):
         "adapter": adapter,
         "swipeId": example["swipeId"],
         "versionId": example["versionId"],
-        "blockId": example["blockId"],
         "prompt": example["prompt"],
         "chosen": example["completion"],
-        "rejected": [{"role": "assistant", "content": draft}],
+        "rejected": [{"role": "assistant", "content": draft["text"]}],
+        "finished": draft["finished"],
     }
 
 
 def draft_split(sft_path, dpo_path, write, adapter, limit=None):
-    held = {(p["versionId"], p["blockId"]) for p in read_jsonl(dpo_path) if p["adapter"] == adapter}
-    pending = [e for e in read_jsonl(sft_path) if (e["versionId"], e["blockId"]) not in held][:limit]
+    held = {p["versionId"] for p in read_jsonl(dpo_path) if p["adapter"] == adapter}
+    pending = [e for e in read_jsonl(sft_path) if e["versionId"] not in held][:limit]
     for start in range(0, len(pending), write.batch_size):
         batch = pending[start:start + write.batch_size]
         written = write([example["prompt"] for example in batch])

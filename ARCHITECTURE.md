@@ -11,14 +11,14 @@ copium/
 ├── copium/
 │   ├── cli.py                      <- copium pull | plan | calibrate | build | drafts | review
 │   ├── constructor.py              <- pull: pages dataset.records into a snapshot
-│   ├── plan.py                     <- plan: reverse-plans each section, append-only, resumable
+│   ├── plan.py                     <- plan: reverse-plans each page in one call, append-only, resumable
 │   ├── build.py                    <- build: SFT and DPO datasets with the split
 │   ├── split.py                    <- split_of(swipe_id) -> "train" | "held_out"
 │   ├── calibrate.py                <- calibrate: 20 swipes Jordan ranks blind against copy_strength
-│   ├── drafts.py                   <- drafts: the SFT model's own drafts, DPO's rejected side
-│   └── review.py                   <- review: a page to mark 20 held-out drafts into marks.jsonl
+│   ├── drafts.py                   <- drafts: the SFT model's whole-page drafts, DPO's rejected side
+│   └── review.py                   <- review: score whole held-out pages into reviews.jsonl, and report()
 ├── prompts/
-│   ├── reverse_plan.md             <- v1: swipe + section in, Plan JSON out
+│   ├── reverse_plan.md             <- v2: page in, page plan JSON out
 │   └── writer_system.md            <- the writer's system prompt, used in training and in production
 ├── recipes/
 │   ├── smoke/sft.yaml              <- a tiny model, a few steps, runs on the Mac
@@ -41,32 +41,34 @@ constructor dataset.records ──pull──> data/snapshots/<UTC time>/records.
                                          │
                        plan (planner model, prompts/reverse_plan.md)
                                          ▼
-                                  data/plans.jsonl   (key: versionId, blockId, model, promptVersion)
+                                  data/plans.jsonl   (key: versionId, model, promptVersion)
                                          │
                                        build
                                          ▼
-               data/datasets/<name>/sft/{train,held_out}.jsonl   prompt: [system, user = Plan], completion: [assistant = section text]
+               data/datasets/<name>/sft/{train,held_out}.jsonl   prompt: [system, user = Plan], completion: [assistant = the page's kept sections]
                                          │
-                       run_sft.py ──> SFT adapter ──drafts──> DPO pairs: chosen = real section, rejected = the model's draft
+                       run_sft.py ──> SFT adapter ──drafts──> DPO pairs: chosen = real page, rejected = the model's whole-page draft
                                          ▼
                data/datasets/<name>/dpo/{train,held_out}.jsonl ──run_dpo.py──> final adapter
                                          │
                                       review
                                          ▼
-               data/datasets/<name>/marks.jsonl   append-only, TRL's unpaired preference format, the last line per section wins
+               data/datasets/<name>/reviews.jsonl   append-only, Argilla-style responses keyed by QUESTIONS, the last row per page or section wins
 ```
 
 ## Decisions
 
 - A snapshot is immutable. `manifest.json` holds the file's sha256, the swipe and block counts, the list versions the records name, the constructor URL, and the pull time. A dataset names the snapshot it was built from.
 - The split hashes the swipe id: the first 8 bytes of SHA-256 of `copium-split-v1:<swipeId>`, as a big-endian integer, below floor(2^64 / 10) is `held_out`. A new swipe never moves an old one, and every section of a swipe stays on its side.
-- A Plan is the JSON the production planner writes for one section, so training and production feed the writer the same shape: `{"piece": {"format", "audience", "awareness", "offer", "angle"}, "section": {"type", "goal", "points": [..], "tone", "words"}}`. `format`, `awareness` and section `type` copy constructor's tag values; the planner model writes the rest.
-- `plans.jsonl` is append-only. `copium plan` skips every key it already holds, so a stopped run resumes and never pays twice.
-- `build` copies datatrove's filter pipeline. `copium/filters.py` runs named filters in order, `flagged_swipe`, `no_fit`, `under_20_words`, `pipe_for_i`, `type_mismatch`, `star_rows`, `ui_lines`, and the first that rejects a section names its reason. `build` then drops `other_format` and `no_plan`, counts every reason in `dataset.json`, and writes `excluded.jsonl` (ids and reasons, never text) and `constructor-report.md` (quality drops per swipe). `plan.usable_blocks` uses the same filters, so `plan` never pays for a section `build` drops. It writes TRL's conversational prompt-completion format: the prompt is the writer system prompt and the Plan as JSON, the completion is the section's text exactly as constructor stores it, so the loss falls on the copy alone with any chat template.
-- `build` sets the Plan's `section.words` to the section's real word count, so the writer learns the length it is asked for.
+- A Plan is the JSON the production planner writes for one whole page, so training and production feed the writer the same shape: `{"piece": {"format", "audience", "awareness", "offer", "angle"}, "sections": [{"type", "goal", "points": [..], "tone", "words"}, ...]}`, one section per kept section in page order. `format`, `awareness` and each section's `type` copy constructor's tag values; the planner model writes the rest. plans.jsonl also stores each section's block id, which build checks against the page and leaves out of the prompt.
+- An example is one whole page, as LongWriter trains (docs/designs/20261212-whole-page-examples.md): the completion is every kept section in page order joined by one blank line, so every section trains on every earlier one and the writer learns a page's order, pacing and repeats.
+- `plans.jsonl` is append-only. `copium plan` skips every page key it already holds, so a stopped run resumes and never pays twice.
+- `build` copies datatrove's filter pipeline. `copium/filters.py` runs named filters in order, `flagged_swipe`, `no_fit`, `under_20_words`, `pipe_for_i`, `type_mismatch`, `star_rows`, `ui_lines`, and the first that rejects a section names its reason. `build` then drops `other_format` and `no_plan`, counts every reason in `dataset.json`, and writes `excluded.jsonl` (ids and reasons, never text) and `constructor-report.md` (quality drops per swipe). `plan.usable_blocks` uses the same filters, so `plan` never pays for a section `build` drops. It writes TRL's conversational prompt-completion format: the prompt is the writer system prompt and the Plan as JSON, the completion is the page's kept section texts exactly as constructor stores them, so the loss falls on the copy alone with any chat template.
+- `build` sets each section's `words` to its real word count, so the writer learns the length it is asked for.
 - `build` uses only the plans written by the planner model and prompt version it is given (`--planner-model`, default `$COPIUM_PLANNER_MODEL`; the version in prompts/reverse_plan.md). Older plans stay in plans.jsonl for comparison.
 - A record's awareness is `tags.awareness`, constructor's swipe tag.
+- copium reads one block shape, constructor's copy parts (docs/designs/20261212-copy-parts.md). Each plan section copies its block's part types. The English check and `type_mismatch` run per part, exempting testimonial parts. A kept block without `parts` refuses the build. The other capture filters read block `text`, which constructor keeps equal to the parts joined by line. How a block is rendered from its parts waits for its own design.
 - Training loads `Qwen/Qwen3.5-9B` as `AutoModelForCausalLM`, the text model alone, so the vision tower is never loaded and training, drafting and DPO load the same module names.
-- `run_sft.py` drops every example longer than `max_length` instead of cutting it, so the writer never learns to stop mid-sentence.
+- `run_sft.py` refuses to train when any example is longer than `max_length`, naming each one, and never drops or cuts one, so no page is lost and the writer never learns to stop mid-page. The recipe's `max_length` is the longest passing page rounded up to 1,024 tokens, and `scripts/check_recipe.py --dataset-dir` runs the same check on the Mac. The 27B recipe uses Liger Kernel's fused cross-entropy so the full logits of a 22,528-token page are never held at once.
 - constructor owns the `copy_strength` score, its rubric and its scorer. copium only consumes it. `build --min-score` copies FineWeb-Edu's threshold: it drops weak sales swipes from train only, so held_out and the review sample stay the same across rounds, and it runs only after `copium calibrate` shows Jordan's blind ranking agrees with the score at Spearman rho >= 0.6.
-- The review sample is the 20 held-out pairs with the lowest SHA-256 of `copium-review-v1:<versionId>:<blockId>`, so every round reviews the same sections.
+- The review page shows every held-out page, and its questions are declared once in `QUESTIONS`, as Argilla's feedback datasets do (docs/designs/20261212-review-page.md).

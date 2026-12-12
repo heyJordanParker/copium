@@ -1,11 +1,11 @@
 ---
 name: round
-description: Run one copium training round on a rented Vast.ai GPU, from smoke to the review page Jordan marks. Use when the loop's Ship stage ships a round, and never before Jordan has marked all 20 drafts of the previous round's page.
+description: Run one copium training round on a rented Vast.ai GPU, from smoke to the review page Jordan scores. Use when the loop's Ship stage ships a round, and never before Jordan has scored every page of the previous round's review.
 ---
 
 # Run a round
 
-A round is copium's sweep. It trains on a whole dataset and drafts every held-out section, but Jordan judges it on a sample of 20, the review page. So a round starts only after he has judged the last one.
+A round is copium's sweep. It trains on a whole dataset and drafts every held-out section, and Jordan scores every held-out page on the review page. So a round starts only after he has judged the last one.
 
 ## 1. Check the gate
 

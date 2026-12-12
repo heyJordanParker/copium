@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parents[2]
 QUEUE = ROOT / ".claude" / "loop" / "queue.md"
 DATASETS = ROOT / "data" / "datasets"
 STAGES = ("intake", "triage", "build", "verify", "ship")
-REVIEW_SIZE = 20
 SPEND_FLOOR = 3.0
 STALL_MINUTES = 30
 
@@ -37,11 +36,16 @@ def stage_counts(text):
     return counts
 
 
-def marked(dataset):
-    path = dataset / "marks.jsonl"
-    if not path.exists():
-        return 0
-    return len({(line["versionId"], line["blockId"]) for line in map(json.loads, path.read_text().splitlines())})
+def adapters(dataset):
+    return sorted({json.loads(line)["adapter"] for line in (dataset / "dpo" / "held_out.jsonl").read_text().splitlines()})
+
+
+def review_report(dataset, adapter):
+    command = ["uv", "run", "--project", str(ROOT), "copium", "--data", str(dataset.parents[1]), "review", dataset.name, "--adapter", adapter, "--report"]
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=40, check=True).stdout.strip()
+    except subprocess.SubprocessError as error:
+        return f"unreadable: {error}"
 
 
 def main():
@@ -74,10 +78,12 @@ def main():
 
     print("REVIEW:")
     for dataset in sorted(p for p in DATASETS.iterdir() if (p / "dpo" / "held_out.jsonl").exists()):
-        count = marked(dataset)
-        print(f"  {dataset.name}  {count} of {REVIEW_SIZE} marked")
-        if count >= REVIEW_SIZE and re.search(rf"^## Round \d+ .*{re.escape(dataset.name)}.*\n(?:- .*\n)*- stage: intake", text, re.M):
-            act.append(f"{dataset.name} is fully marked: triage its round")
+        for adapter in adapters(dataset):
+            line = review_report(dataset, adapter)
+            print(f"  {dataset.name}  {adapter}  {line}")
+            scored = re.match(r"(\d+) of (\d+) pages scored", line)
+            if scored and scored[1] == scored[2] != "0" and re.search(rf"^## Round \d+ .*{re.escape(dataset.name)}.*\n(?:- .*\n)*- stage: intake", text, re.M):
+                act.append(f"{dataset.name} {adapter} has every page scored: triage its round")
 
     print("VAST:")
     if isinstance(instances, Exception) or isinstance(user, Exception):

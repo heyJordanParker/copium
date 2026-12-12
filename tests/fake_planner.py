@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
@@ -8,15 +9,23 @@ from starlette.routing import Route
 from tests.serve import serve
 
 
-def written_plan(words=42):
+def written_plan(block_ids=(1001, 1002), words=42):
     return {
         "piece": {"audience": "tired otter keepers", "offer": "a lantern subscription", "angle": "light brings otters home"},
-        "section": {"goal": "make the reader picture a calm harbor", "points": ["otters wander", "lanterns guide them"], "tone": "warm", "words": words},
+        "sections": [{"block": block_id, "goal": "make the reader picture a calm harbor", "points": ["otters wander", "lanterns guide them"], "tone": "warm", "words": words} for block_id in block_ids],
     }
 
 
+def asked_blocks(messages):
+    return json.loads(re.search(r"The sections to plan, in order: (\[.*\])", messages[0]["content"]).group(1))
+
+
+def page_answer(messages):
+    return json.dumps(written_plan(asked_blocks(messages)))
+
+
 class FakePlanner:
-    def __init__(self, answer=lambda messages: json.dumps(written_plan()), key="invented-key", hold=None):
+    def __init__(self, answer=page_answer, key="invented-key", hold=None):
         self.answer = answer
         self.hold = hold
         self.released = asyncio.Event()

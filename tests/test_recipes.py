@@ -50,29 +50,39 @@ class CharacterTokenizer:
         return {"input_ids": list("".join(m["content"] for m in messages))}
 
 
-def test_sft_drops_examples_longer_than_max_length(capsys):
-    def example(text):
-        return {"prompt": [{"role": "user", "content": "plan"}], "completion": [{"role": "assistant", "content": text}]}
+def page(swipe_id, text):
+    return {"swipeId": swipe_id, "versionId": swipe_id * 10, "prompt": [{"role": "user", "content": "plan"}], "completion": [{"role": "assistant", "content": text}]}
+
+
+def test_sft_refuses_examples_over_max_length_naming_each_and_never_drops_one(capsys):
+    import pytest
 
     splits = DatasetDict({
-        "train": Dataset.from_list([example("short"), example("far too long for it")]),
-        "held_out": Dataset.from_list([example("tiny")]),
+        "train": Dataset.from_list([page(1, "short"), page(2, "far too long for it")]),
+        "held_out": Dataset.from_list([page(19, "also much too long")]),
     })
-    kept = run_sft.within_max_length(splits, CharacterTokenizer(), 10)
-    assert [row["completion"][0]["content"] for row in kept["train"]] == ["short"]
-    assert kept["held_out"].num_rows == 1
-    assert "dropped 1 train and 0 held_out examples longer than max_length" in capsys.readouterr().out
+    with pytest.raises(SystemExit) as exit:
+        run_sft.refuse_over_length(splits, CharacterTokenizer(), 10)
+    assert "2 examples are over max_length 10" in str(exit.value.code)
+    assert capsys.readouterr().err == "swipe 19 version 190: 22 tokens, over max_length 10\nswipe 2 version 20: 23 tokens, over max_length 10\n"
 
 
-def test_the_27b_recipe_keeps_the_9b_lora_and_epoch_with_one_by_sixteen_and_gradient_checkpointing():
+def test_sft_prints_the_longest_example_when_every_example_fits(capsys):
+    splits = DatasetDict({"train": Dataset.from_list([page(1, "short"), page(2, "longer")]), "held_out": Dataset.from_list([page(19, "tiny")])})
+    run_sft.refuse_over_length(splits, CharacterTokenizer(), 10)
+    assert capsys.readouterr().out == "longest example: 10 tokens, max_length 10\n"
+
+
+def test_the_27b_recipe_keeps_the_9b_lora_and_epoch_and_fits_whole_pages():
     _, small_training, small_model = run_sft.parse(["--config", "recipes/qwen3.5-9b/sft/config_lora.yaml"])
     _, training, model = run_sft.parse(["--config", "recipes/qwen3.8-27b/sft/config_lora.yaml"])
     assert model.model_name_or_path == "Qwen/Qwen3.8-27B"
     lora = ("dtype", "use_peft", "lora_r", "lora_alpha", "lora_dropout", "lora_target_modules", "load_in_4bit")
     assert [getattr(model, f) for f in lora] == [getattr(small_model, f) for f in lora]
-    kept = ("num_train_epochs", "learning_rate", "max_length", "lr_scheduler_type", "bf16")
+    kept = ("num_train_epochs", "learning_rate", "lr_scheduler_type", "bf16")
     assert [getattr(training, f) for f in kept] == [getattr(small_training, f) for f in kept]
-    assert (training.per_device_train_batch_size, training.gradient_accumulation_steps) == (1, 16)
-    assert training.per_device_train_batch_size * training.gradient_accumulation_steps == small_training.per_device_train_batch_size * small_training.gradient_accumulation_steps
-    assert training.gradient_checkpointing
+    assert (training.per_device_train_batch_size, training.gradient_accumulation_steps) == (1, 4)
+    assert training.gradient_checkpointing and training.use_liger_kernel
+    assert training.max_length == 22528
+    assert (training.eval_strategy, training.save_strategy) == ("epoch", "no")
     assert training.output_dir == "outputs/qwen3.8-27b-sft-lora"

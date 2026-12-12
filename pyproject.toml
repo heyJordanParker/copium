@@ -20,9 +20,12 @@ dependencies = [
 copium = "copium.cli:main"
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+    "pytest",
+]
 gpu = [
     "flash-linear-attention; sys_platform == 'linux'",
+    "liger-kernel>=0.8.6 ; sys_platform == 'linux'",
 ]
 
 [build-system]

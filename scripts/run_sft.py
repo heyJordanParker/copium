@@ -1,4 +1,5 @@
 import re
+import sys
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -15,10 +16,18 @@ def parse(argv=None):
     return TrlParser((DataArguments, SFTConfig, ModelConfig)).parse_args_and_config(args=argv)
 
 
-def within_max_length(splits, tokenizer, max_length):
-    kept = splits.filter(lambda example: len(tokenizer.apply_chat_template(example["prompt"] + example["completion"], tokenize=True, return_dict=True)["input_ids"]) <= max_length)
-    print(f"dropped {splits['train'].num_rows - kept['train'].num_rows} train and {splits['held_out'].num_rows - kept['held_out'].num_rows} held_out examples longer than max_length")
-    return kept
+def example_tokens(tokenizer, example):
+    return len(tokenizer.apply_chat_template(example["prompt"] + example["completion"], tokenize=True, return_dict=True)["input_ids"])
+
+
+def refuse_over_length(splits, tokenizer, max_length):
+    lengths = [(example_tokens(tokenizer, example), example["swipeId"], example["versionId"]) for side in splits.values() for example in side]
+    over = sorted(length for length in lengths if length[0] > max_length)
+    for tokens, swipe_id, version_id in over:
+        print(f"swipe {swipe_id} version {version_id}: {tokens} tokens, over max_length {max_length}", file=sys.stderr)
+    if over:
+        sys.exit(f"{len(over)} examples are over max_length {max_length}: raise max_length to fit them, never drop them")
+    print(f"longest example: {max(lengths)[0]} tokens, max_length {max_length}")
 
 
 def trainable_modules(model):
@@ -32,7 +41,9 @@ def main(data_args, training_args, model_args):
 
 def train(model, data_args, training_args, model_args):
     tokenizer = AutoTokenizer.from_pretrained(model_args.model_name_or_path, revision=model_args.model_revision)
-    splits = within_max_length(load_splits(data_args).select_columns(["prompt", "completion"]), tokenizer, training_args.max_length)
+    splits = load_splits(data_args)
+    refuse_over_length(splits, tokenizer, training_args.max_length)
+    splits = splits.select_columns(["prompt", "completion"])
     trainer = SFTTrainer(
         model=model,
         args=training_args,
@@ -43,6 +54,8 @@ def train(model, data_args, training_args, model_args):
     )
     print("trainable:", *trainable_modules(trainer.model), sep="\n  ")
     trainer.train(resume_from_checkpoint=training_args.resume_from_checkpoint)
+    if torch.cuda.is_available():
+        print(f"peak GPU memory {torch.cuda.max_memory_allocated() / 1e9:.1f} GB")
     trainer.save_model(training_args.output_dir)
     return trainer
 

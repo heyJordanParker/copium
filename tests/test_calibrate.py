@@ -34,7 +34,7 @@ def test_a_thin_score_fills_from_the_nearest_score():
 
 def test_the_calibration_set_keeps_a_short_headline_and_leaves_out_quality_drops_and_flags():
     short = {**scored(7, 3), "blocks": [block(7001, 0), block(7002, 1, words=5)]}
-    noisy = {**scored(8, 3), "blocks": [block(8001, 0), {**block(8002, 1), "text": f"{sentence(24)}\n| guide the otters home."}]}
+    noisy = {**scored(8, 3), "blocks": [block(8001, 0), block(8002, 1, text=f"{sentence(24)}\n| guide the otters home.")]}
     flagged = {**scored(9, 3), "flags": ["duplicate"]}
     assert [r["swipeId"] for r in calibration_set([short, noisy, flagged])] == [7]
 

@@ -28,15 +28,15 @@ def planner_plans(plans_path, planner_model):
     for line in Path(plans_path).read_text().splitlines():
         row = json.loads(line)
         if row["model"] == planner_model and row["promptVersion"] == PROMPT_VERSION:
-            plans[(row["versionId"], row["blockId"])] = row["plan"]
+            plans[row["versionId"]] = row["plan"]
     return plans
 
 
-def with_real_length(plan, text):
-    return {**plan, "section": {**plan["section"], "words": word_count(text)}}
+def writer_plan(plan, blocks):
+    return {"piece": plan["piece"], "sections": [{**{k: v for k, v in section.items() if k != "block"}, "parts": [part["type"] for part in block["parts"]], "words": word_count(block["text"])} for section, block in zip(plan["sections"], blocks)]}
 
 
-def build_drop_reason(record, block, formats, plans, min_score, swipes):
+def build_drop_reason(record, block, formats, min_score, swipes):
     if swipes is not None and record["format"] in formats and record["swipeId"] not in swipes:
         return "not_in_swipes"
     reason = drop_reason(record, block)
@@ -48,25 +48,27 @@ def build_drop_reason(record, block, formats, plans, min_score, swipes):
             return "unscored"
         if score < min_score:
             return "below_min_score"
-    if reason is None and (record["versionId"], block["id"]) not in plans:
-        return "no_plan"
     return reason
 
 
 def sft_examples(records, plans, formats, excluded, min_score=None, swipes=None):
     for record in records:
-        for block in record["blocks"]:
-            reason = build_drop_reason(record, block, formats, plans, min_score, swipes)
-            if reason is not None:
-                excluded.append({"swipeId": record["swipeId"], "versionId": record["versionId"], "blockId": block["id"], "format": record["format"], "type": block["type"], "reason": reason})
-                continue
-            plan = plans[(record["versionId"], block["id"])]
-            yield split_of(record["swipeId"]), {
+        blocks = sorted(record["blocks"], key=lambda b: b["position"])
+        reasons = {b["id"]: build_drop_reason(record, b, formats, min_score, swipes) for b in blocks}
+        kept = [b for b in blocks if reasons[b["id"]] is None]
+        plan = plans.get(record["versionId"])
+        if kept and (plan is None or [s["block"] for s in plan["sections"]] != [b["id"] for b in kept]):
+            reasons.update(dict.fromkeys((b["id"] for b in kept), "no_plan"))
+            kept = []
+        for block in blocks:
+            if reasons[block["id"]] is not None:
+                excluded.append({"swipeId": record["swipeId"], "versionId": record["versionId"], "blockId": block["id"], "format": record["format"], "type": block["type"], "reason": reasons[block["id"]]})
+        if kept:
+            yield split_of(record["swipeId"]), len(kept), {
                 "swipeId": record["swipeId"],
                 "versionId": record["versionId"],
-                "blockId": block["id"],
-                "prompt": writer_prompt(with_real_length(plan, block["text"])),
-                "completion": [{"role": "assistant", "content": block["text"]}],
+                "prompt": writer_prompt(writer_plan(plan, kept)),
+                "completion": [{"role": "assistant", "content": "\n\n".join(b["text"] for b in kept)}],
             }
 
 
@@ -80,8 +82,9 @@ def kept_sections(records, formats, swipes):
 
 def refuse_dirty(records, formats, swipes):
     dirty = dirty_sections(kept_sections(records, formats, swipes))
-    for record, block, check in dirty:
-        print(f"swipe {record['swipeId']} version {record['versionId']} block {block['id']}: {check}", file=sys.stderr)
+    for record, block, index, check in dirty:
+        part = "" if index is None else f" part {index}"
+        print(f"swipe {record['swipeId']} version {record['versionId']} block {block['id']}{part}: {check}", file=sys.stderr)
     if dirty:
         sys.exit(1)
 
@@ -89,10 +92,11 @@ def refuse_dirty(records, formats, swipes):
 def write_split_files(folder, examples):
     folder.mkdir(parents=True)
     files = {side: (folder / f"{side}.jsonl").open("w") for side in SPLITS}
-    counts = dict.fromkeys(SPLITS, 0)
-    for side, example in examples:
+    counts = {**dict.fromkeys(SPLITS, 0), "sections": 0}
+    for side, sections, example in examples:
         files[side].write(json.dumps(example, ensure_ascii=False) + "\n")
         counts[side] += 1
+        counts["sections"] += sections
     for file in files.values():
         file.close()
     return counts
@@ -124,7 +128,7 @@ def build(snapshot, records, data_dir, name, formats, planner_model=None, min_sc
     dropped = dict.fromkeys((*REASONS[:2], "other_format", *(() if swipes is None else ("not_in_swipes",)), *REASONS[2:], *(() if min_score is None else ("unscored", "below_min_score")), "no_plan"), 0)
     for row in excluded:
         dropped[row["reason"]] += 1
-    counts = {"total": counts["train"] + counts["held_out"] + len(excluded), **counts, "dropped": dropped}
+    counts = {"total": counts["sections"] + len(excluded), **counts, "dropped": dropped}
     manifest = {"snapshot": str(snapshot), "plannerModel": planner_model, "promptVersion": PROMPT_VERSION, "formats": list(formats), **({} if min_score is None else {"minScore": min_score, "rho": rho}), **({} if swipes is None else {"swipesFile": Path(swipes_file).name, "swipesCount": len(swipes)}), "sft": counts}
     (dataset / "dataset.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (dataset / "excluded.jsonl").write_text("".join(json.dumps(row) + "\n" for row in excluded))

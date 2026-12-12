@@ -1,85 +1,200 @@
-import hashlib
 import json
+import re
+from datetime import UTC, datetime
 
+import pytest
 from starlette.testclient import TestClient
 
 from copium import review
 from copium.build import writer_prompt
-from tests.fake_planner import written_plan
+from copium.cli import main
+from copium.constructor import write_snapshot
+
+PAGE_PLAN = {
+    "piece": {"audience": "tired otter keepers", "offer": "a lantern subscription", "angle": "light brings otters home"},
+    "sections": [
+        {"goal": "make the reader picture a calm harbor", "points": ["otters wander", "lanterns guide them"], "tone": "warm", "words": 6},
+        {"type": "call_to_action", "parts": ["call_to_action"], "goal": "ask for the subscription", "points": ["one lantern a month"], "tone": "plain", "words": 5},
+    ],
+}
+PAGE_ANSWER = {"score": 5, "vs_original": "about_the_same", "flags": ["makes_things_up"], "comment": "close"}
 
 
-def pair(block_id, adapter="outputs/adapter"):
+def pair(version_id, adapter="outputs/adapter"):
     return {
         "adapter": adapter,
-        "swipeId": 1,
-        "versionId": 10,
-        "blockId": block_id,
-        "prompt": writer_prompt(written_plan()),
-        "chosen": [{"role": "assistant", "content": f"Real section {block_id}.\nSecond line."}],
-        "rejected": [{"role": "assistant", "content": f"Draft {block_id} by {adapter}."}],
+        "swipeId": version_id + 1000,
+        "versionId": version_id,
+        "prompt": writer_prompt(PAGE_PLAN),
+        "chosen": [{"role": "assistant", "content": f"Real harbor {version_id}.\nSecond line.\n---\nReal ask {version_id}."}],
+        "rejected": [{"role": "assistant", "content": f"Draft harbor {version_id} by {adapter}.\n---\nDraft ask {version_id}."}],
     }
 
 
-def dataset(tmp_path, block_ids, adapters=("outputs/adapter",)):
+def dataset(tmp_path, version_ids, adapters=("outputs/adapter",), records=()):
     folder = tmp_path / "datasets" / "first"
     (folder / "dpo").mkdir(parents=True)
-    (folder / "dpo" / "held_out.jsonl").write_text("".join(json.dumps(pair(i, adapter)) + "\n" for adapter in adapters for i in block_ids))
+    snapshot = write_snapshot(tmp_path, list(records), "https://example.test/mcp", datetime(2026, 12, 12, tzinfo=UTC))
+    (folder / "dataset.json").write_text(json.dumps({"snapshot": f"data/snapshots/{snapshot.name}"}))
+    (folder / "dpo" / "held_out.jsonl").write_text("".join(json.dumps(pair(v, adapter)) + "\n" for adapter in adapters for v in version_ids))
     return folder
 
 
-def test_review_sample_is_the_twenty_pairs_with_the_lowest_hash():
-    pairs = [pair(i) for i in range(50)]
-    expected = sorted(range(50), key=lambda i: hashlib.sha256(f"copium-review-v1:10:{i}".encode()).hexdigest())[:20]
-    assert [p["blockId"] for p in review.review_sample(pairs)] == expected
-    assert review.review_sample(list(reversed(pairs))) == review.review_sample(pairs)
+def rows(folder):
+    return [json.loads(line) for line in (folder / "reviews.jsonl").read_text().splitlines()]
 
 
-def test_mark_appends_an_unpaired_preference_line_and_the_last_one_wins(tmp_path):
-    folder = dataset(tmp_path, [1])
-    review.mark(folder, pair(1), False, "too long", "outputs/adapter")
-    line = review.mark(folder, pair(1), True, "fine after all", "outputs/adapter")
-    assert set(line) == {"versionId", "blockId", "adapter", "prompt", "completion", "label", "reason", "markedAt"}
-    assert line["prompt"] == pair(1)["prompt"]
-    assert line["completion"] == [{"role": "assistant", "content": "Draft 1 by outputs/adapter."}]
-    assert len((folder / "marks.jsonl").read_text().splitlines()) == 2
-    assert review.marks(folder, "outputs/adapter") == {(10, 1): line}
+def test_page_shows_one_card_per_held_out_page_with_plan_draft_and_original_sections(tmp_path):
+    page = TestClient(review.app(dataset(tmp_path, [1, 2, 3]), "outputs/adapter")).get("/").text
+    assert page.count('<section class="card') == 3
+    assert "tired otter keepers" in page and "ask for the subscription" in page
+    assert "Draft harbor 1 by outputs/adapter." in page and "---" not in page.split("<section")[1]
+    assert "0 of 3 pages scored, mean -, - about the same or better, ignores the plan 0, makes things up 0" in page
 
 
-def test_page_shows_each_card_and_saved_marks_survive_a_reload(tmp_path):
-    folder = dataset(tmp_path, range(25))
-    client = TestClient(review.app(folder, "outputs/adapter"))
-    page = client.get("/").text
-    assert page.count('<section class="card') == 20
-    assert "0</span> of 20 marked" in page
-    assert "tired otter keepers" in page and "<li>lanterns guide them</li>" in page
-    first = review.review_sample([pair(i) for i in range(25)])[0]
-    saved = client.post("/marks", json={"versionId": 10, "blockId": first["blockId"], "label": False, "reason": "flat opening"}).json()
-    assert (saved["label"], saved["reason"], saved["adapter"]) == (False, "flat opening", "outputs/adapter")
-    page = client.get("/").text
-    assert "1</span> of 20 marked" in page
-    assert "flat opening" in page and '<section class="card bad">' in page
-
-
-def test_page_refuses_a_mark_for_a_pair_it_does_not_show(tmp_path):
+@pytest.mark.parametrize("responses", [
+    {"vs_original": "better"},
+    {"score": 5},
+    {"score": 8, "vs_original": "better"},
+    {"score": True, "vs_original": "better"},
+    {"score": 5, "vs_original": "same"},
+    {"score": 5, "vs_original": "better", "flags": ["boring"]},
+    {"score": 5, "vs_original": "better", "flags": "makes_things_up"},
+    {"score": 5, "vs_original": "better", "comment": 3},
+    {"score": 5, "vs_original": "better", "tone": "flat"},
+])
+def test_page_refuses_a_page_answer_that_breaks_questions(tmp_path, responses):
     folder = dataset(tmp_path, [1])
     client = TestClient(review.app(folder, "outputs/adapter"))
-    assert client.post("/marks", json={"versionId": 10, "blockId": 99, "label": True}).status_code == 400
-    assert client.post("/marks", json={"versionId": 10, "blockId": 1, "label": "yes"}).status_code == 400
-    assert not (folder / "marks.jsonl").exists()
+    assert client.post("/reviews", json={"versionId": 1, "section": None, "responses": responses}).status_code == 400
+    assert not (folder / "reviews.jsonl").exists()
 
 
-def test_page_shows_only_the_marks_of_the_adapter_it_serves(tmp_path):
-    folder = dataset(tmp_path, range(25), adapters=("outputs/round-1", "outputs/round-2"))
-    first = review.review_sample([pair(i) for i in range(25)])[0]
+def test_page_refuses_an_answer_for_a_page_or_section_it_does_not_show(tmp_path):
+    folder = dataset(tmp_path, [1])
+    client = TestClient(review.app(folder, "outputs/adapter"))
+    assert client.post("/reviews", json={"versionId": 99, "section": None, "responses": PAGE_ANSWER}).status_code == 400
+    assert client.post("/reviews", json={"versionId": 1, "section": 2, "responses": {}}).status_code == 400
+    assert not (folder / "reviews.jsonl").exists()
+
+
+def test_page_answer_is_stored_with_plan_draft_and_original_and_the_last_one_wins(tmp_path):
+    folder = dataset(tmp_path, [1, 2, 3])
+    client = TestClient(review.app(folder, "outputs/adapter"))
+    client.post("/reviews", json={"versionId": 1, "section": None, "responses": {"score": 2, "vs_original": "worse", "flags": ["ignores_the_plan"]}})
+    assert client.post("/reviews", json={"versionId": 1, "section": None, "responses": PAGE_ANSWER}).status_code == 200
+    first, last = rows(folder)
+    assert set(last) == {"adapter", "swipeId", "versionId", "section", "responses", "plan", "draft", "original", "submittedAt"}
+    assert (last["section"], last["responses"], last["plan"]) == (None, PAGE_ANSWER, PAGE_PLAN)
+    assert last["draft"] == "Draft harbor 1 by outputs/adapter.\n---\nDraft ask 1."
+    assert review.report(folder, "outputs/adapter") == {"pages": 3, "scored": 1, "meanScore": 5.0, "aboutTheSameOrBetter": 1.0, "flags": {"ignores_the_plan": 0, "makes_things_up": 1}}
+    page = client.get("/").text
+    assert "1 of 3 pages scored, mean 5.0, 100% about the same or better, ignores the plan 0, makes things up 1" in page
+    assert 'value="5" checked' in page and 'value="makes_things_up" checked' in page
+
+
+def test_section_answer_takes_every_question_as_optional_and_stores_that_section(tmp_path):
+    folder = dataset(tmp_path, [1])
+    client = TestClient(review.app(folder, "outputs/adapter"))
+    assert client.post("/reviews", json={"versionId": 1, "section": 1, "responses": {"score": 3}}).status_code == 200
+    [row] = rows(folder)
+    assert (row["section"], row["responses"], row["draft"], row["original"]) == (1, {"score": 3}, "Draft ask 1.", "Real ask 1.")
+    assert row["plan"] == PAGE_PLAN["sections"][1]
+    assert review.report(folder, "outputs/adapter")["scored"] == 0
+    assert "1 of 2 sections scored" in client.get("/").text
+
+
+def test_report_counts_the_last_page_answer_per_page_of_the_adapter_it_names(tmp_path):
+    folder = dataset(tmp_path, [1, 2, 3, 4], adapters=("outputs/round-1", "outputs/round-2"))
     round_1 = TestClient(review.app(folder, "outputs/round-1"))
-    line = round_1.post("/marks", json={"versionId": 10, "blockId": first["blockId"], "label": True, "reason": "round one"}).json()
-    round_2 = TestClient(review.app(folder, "outputs/round-2"))
-    page = round_2.get("/").text
-    assert "0</span> of 20 marked" in page
-    assert "card good" not in page and "card bad" not in page
-    assert "by outputs/round-2." in page and "by outputs/round-1." not in page
-    round_2.post("/marks", json={"versionId": 10, "blockId": first["blockId"], "label": False, "reason": "round two"})
-    assert "1</span> of 20 marked" in round_2.get("/").text
-    page = round_1.get("/").text
-    assert "1</span> of 20 marked" in page and "round one" in page and "round two" not in page
-    assert review.marks(folder, "outputs/round-1") == {(10, first["blockId"]): line}
+    round_1.post("/reviews", json={"versionId": 1, "section": None, "responses": {"score": 7, "vs_original": "better", "flags": []}})
+    round_1.post("/reviews", json={"versionId": 1, "section": None, "responses": {"score": 6, "vs_original": "about_the_same", "flags": []}})
+    round_1.post("/reviews", json={"versionId": 2, "section": None, "responses": {"score": 1, "vs_original": "worse", "flags": ["ignores_the_plan", "makes_things_up"]}})
+    TestClient(review.app(folder, "outputs/round-2")).post("/reviews", json={"versionId": 3, "section": None, "responses": PAGE_ANSWER})
+    assert review.report(folder, "outputs/round-1") == {"pages": 4, "scored": 2, "meanScore": 3.5, "aboutTheSameOrBetter": 0.5, "flags": {"ignores_the_plan": 1, "makes_things_up": 1}}
+    assert review.report(folder, "outputs/round-2")["scored"] == 1
+
+
+def test_review_report_prints_the_report_line(tmp_path, capsys):
+    folder = dataset(tmp_path, [1, 2])
+    TestClient(review.app(folder, "outputs/adapter")).post("/reviews", json={"versionId": 2, "section": None, "responses": PAGE_ANSWER})
+    main(["--data", str(tmp_path), "review", "first", "--adapter", "outputs/adapter", "--report"])
+    assert capsys.readouterr().out == "1 of 2 pages scored, mean 5.0, 100% about the same or better, ignores the plan 0, makes things up 1\n"
+
+
+def record(version_id, **fields):
+    return {"swipeId": version_id + 1000, "versionId": version_id, "sourceUrl": f"https://otters.example.test/lanterns/{version_id}", "blocks": [], "listVersions": {}, **fields}
+
+
+PARTS = [
+    {"type": "pre_head", "text": "For otter keepers"},
+    {"type": "headline", "text": "Bring them home"},
+    {"type": "deck", "text": "A lantern a month"},
+    {"type": "subhead", "text": "Why lanterns"},
+    {"type": "body_copy", "text": "Otters wander.\nLanterns guide them."},
+    {"type": "bullet", "text": "Warm light", "number": 1},
+    {"type": "bullet", "text": "No wires", "number": 2},
+    {"type": "testimonial", "text": "They came home.", "by": "Ada Otterly"},
+    {"type": "pull_quote", "text": "Light is a leash."},
+    {"type": "caption", "text": "A lantern at dusk"},
+    {"type": "call_to_action", "text": "Start my lanterns"},
+    {"type": "ps", "text": "P.S. Cancel any time."},
+]
+
+
+def test_parts_render_as_a_page_by_type():
+    assert review.parts_html(PARTS) == (
+        '<p class="pre-head">For otter keepers</p><h1>Bring them home</h1><p class="deck">A lantern a month</p><h2>Why lanterns</h2>'
+        "<p>Otters wander.<br>Lanterns guide them.</p>"
+        '<ol><li value="1">Warm light</li><li value="2">No wires</li></ol>'
+        '<blockquote class="testimonial"><p>They came home.</p><footer>Ada Otterly</footer></blockquote>'
+        '<blockquote class="pull-quote"><p>Light is a leash.</p></blockquote>'
+        '<p class="caption">A lantern at dusk</p><p class="cta"><strong>Start my lanterns</strong></p><p class="ps">P.S. Cancel any time.</p>'
+    )
+    assert review.parts_html([{"type": "bullet", "text": "<b>x</b>"}]) == "<ul><li>&lt;b&gt;x&lt;/b&gt;</li></ul>"
+
+
+def test_original_renders_from_the_record_block_parts_with_plain_labels(tmp_path):
+    block = {"id": 7, "position": 0, "type": "lead", "text": "", "parts": PARTS}
+    folder = dataset(tmp_path, [1], adapters=("outputs/round-2",), records=[record(1, blocks=[block])])
+    held = json.loads((folder / "dpo" / "held_out.jsonl").read_text())
+    held["chosen"][0]["content"] = "For otter keepers\n\n# Bring them home\n\n## A lantern a month\n\n## Why lanterns\n\nOtters wander.\nLanterns guide them.\n\n1. Warm light\n2. No wires\n\n> They came home.\n> — Ada Otterly\n\n> Light is a leash.\n\n*A lantern at dusk*\n\n**Start my lanterns**\n\nP.S. Cancel any time.\n\n---\n\nReal ask 1."
+    (folder / "dpo" / "held_out.jsonl").write_text(json.dumps(held) + "\n")
+    page = TestClient(review.app(folder, "outputs/round-2")).get("/").text
+    assert "<h1>Round 2</h1>" in page
+    assert '<div class="copy"><p class="pre-head">For otter keepers</p><h1>Bring them home</h1>' in page
+    assert "<dt>Audience</dt><dd>tired otter keepers</dd>" in page
+    assert "Section 2: Call to action. Goal: ask for the subscription. Points: one lantern a month. Parts: Call to action. Tone: plain. About 5 words." in page
+
+
+def test_page_escapes_raw_html_in_copy(tmp_path):
+    folder = dataset(tmp_path, [1])
+    held = json.loads((folder / "dpo" / "held_out.jsonl").read_text())
+    held["rejected"][0]["content"] = "<script>alert(1)</script> Lanterns."
+    (folder / "dpo" / "held_out.jsonl").write_text(json.dumps(held) + "\n")
+    page = TestClient(review.app(folder, "outputs/adapter")).get("/").text
+    assert "<script>alert(1)</script>" not in page and "&lt;script&gt;alert(1)&lt;/script&gt; Lanterns." in page
+
+
+def test_card_shows_title_brand_and_links_from_the_record(tmp_path):
+    named = record(1, title="Lanterns for Otters", site="Harbor Light Co", url="https://swipes.parkerlabs.co/swipes/1001")
+    page = TestClient(review.app(dataset(tmp_path, [1, 2], records=[named, record(2)]), "outputs/adapter")).get("/").text
+    first, second = page.split('<section class="card')[1:]
+    assert '<h3 class="title">Lanterns for Otters</h3><div class="brand">Harbor Light Co</div>' in first
+    assert '<a href="https://otters.example.test/lanterns/1">Original page</a>' in first
+    assert '<a href="https://swipes.parkerlabs.co/swipes/1001">Swipe and screenshot</a>' in first
+    assert '<h3 class="title">otters.example.test</h3><div class="links"><a href="https://otters.example.test/lanterns/2">Original page</a></div>' in second
+
+
+def test_served_page_shows_no_machine_text(tmp_path):
+    plan = {**PAGE_PLAN, "piece": {**PAGE_PLAN["piece"], "format": "sales_page", "awareness": "problem_aware"}}
+    folder = dataset(tmp_path, [1], adapters=("outputs/round-2",), records=[record(1)])
+    held = json.loads((folder / "dpo" / "held_out.jsonl").read_text())
+    held["prompt"] = writer_prompt(plan)
+    held["rejected"][0]["content"] = "Draft harbor.\n---\nDraft ask."
+    (folder / "dpo" / "held_out.jsonl").write_text(json.dumps(held) + "\n")
+    page = TestClient(review.app(folder, "outputs/round-2")).get("/").text
+    seen = re.sub(r"<script>.*</script>|<[^>]*>", " ", page, flags=re.S)
+    for machine in ("first", "outputs/round-2", "round-2", "1001", "sales_page", "call_to_action", "problem_aware"):
+        assert machine not in seen, machine
+    assert "<dt>Awareness</dt><dd>Problem aware</dd>" in page

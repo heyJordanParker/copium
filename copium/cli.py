@@ -13,7 +13,7 @@ def run_pull(args):
 def run_plan(args):
     records = constructor.read_snapshot(args.snapshot)
     planned, failures = plan.plan(records, args.data, limit=args.limit, fmt=args.format, swipes=args.swipes and plan.read_swipes(args.swipes))
-    print(f"planned {planned} sections, {len(failures)} failed")
+    print(f"planned {planned} pages, {len(failures)} failed")
     if failures:
         sys.exit(1)
 
@@ -21,7 +21,7 @@ def run_plan(args):
 def run_build(args):
     records = constructor.read_snapshot(args.snapshot)
     dataset, counts = build.build(args.snapshot, records, args.data, args.name, args.format, args.planner_model, args.min_score, args.swipes)
-    print(f"{dataset}: {counts['train']} train, {counts['held_out']} held_out, {sum(counts['dropped'].values())} dropped, see dataset.json")
+    print(f"{dataset}: {counts['train']} train and {counts['held_out']} held_out pages from {counts['sections']} sections, {sum(counts['dropped'].values())} sections dropped, see dataset.json")
 
 
 def run_calibrate(args):
@@ -48,7 +48,11 @@ def run_drafts(args):
 
 
 def run_review(args):
-    review.serve(Path(args.data) / "datasets" / args.name, args.adapter, args.port)
+    dataset = Path(args.data) / "datasets" / args.name
+    if args.report:
+        print(review.report_line(review.report(dataset, args.adapter)))
+    else:
+        review.serve(dataset, args.adapter, args.port)
 
 
 def parser():
@@ -57,9 +61,9 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
     pull = commands.add_parser("pull", help="page constructor's dataset.records into a new snapshot")
     pull.set_defaults(func=run_pull)
-    plan_command = commands.add_parser("plan", help="reverse-plan each eligible section of a snapshot into data/plans.jsonl")
+    plan_command = commands.add_parser("plan", help="reverse-plan each page of a snapshot into data/plans.jsonl, one planner call per page")
     plan_command.add_argument("snapshot")
-    plan_command.add_argument("--limit", type=int, help="plan at most N new sections")
+    plan_command.add_argument("--limit", type=int, help="plan at most N new pages")
     plan_command.add_argument("--format", help="plan only swipes of this format")
     plan_command.add_argument("--swipes", help="plan only the swipes in this JSON list of swipe ids")
     plan_command.set_defaults(func=run_plan)
@@ -82,10 +86,11 @@ def parser():
     drafts_command.add_argument("--batch-size", type=int, default=drafts.BATCH_SIZE)
     drafts_command.add_argument("--max-new-tokens", type=int, default=drafts.MAX_NEW_TOKENS)
     drafts_command.set_defaults(func=run_drafts)
-    review_command = commands.add_parser("review", help="serve a page to mark 20 held-out drafts good or bad into marks.jsonl")
+    review_command = commands.add_parser("review", help="serve a page to score each held-out page's draft against the original into reviews.jsonl")
     review_command.add_argument("name", help="dataset name under data/datasets")
     review_command.add_argument("--port", type=int, default=8000)
-    review_command.add_argument("--adapter", required=True, help="the adapter whose drafts and marks the page shows")
+    review_command.add_argument("--adapter", required=True, help="the adapter whose drafts and answers the page shows")
+    review_command.add_argument("--report", action="store_true", help="print the round's report instead of serving the page")
     review_command.set_defaults(func=run_review)
     return root
 

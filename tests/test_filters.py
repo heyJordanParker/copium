@@ -1,13 +1,13 @@
 import pytest
 
 from copium.filters import dirty_sections, drop_reason, not_english
-from tests.fixtures import block, record, sentence, spanish
+from tests.fixtures import block, part, record, sentence, spanish
 
 FILLER = sentence(24)
 
 
 def section(text, block_type="hook"):
-    return {**block(1, 0, block_type), "text": text}
+    return block(1, 0, block_type, text=text)
 
 
 def reason(text, block_type="hook"):
@@ -24,12 +24,12 @@ def test_pipe_for_i_keeps_a_pipe_used_as_a_separator(text):
     assert reason(text) is None
 
 
-def test_type_mismatch_drops_a_star_row_outside_testimonials():
-    assert reason(f"{FILLER}\n★★★★★\nThe otters loved the lanterns.", "faq") == "type_mismatch"
+def test_type_mismatch_drops_a_block_whose_non_testimonial_part_holds_a_star_row():
+    assert drop_reason(record(1), block(1, 0, "testimonials", parts=[part(FILLER, "testimonial"), part("★★★★★\nThe otters loved the lanterns.")])) == "type_mismatch"
 
 
-def test_star_rows_drops_star_rows_in_testimonials():
-    assert reason(f"{FILLER}\n4.9 ★★★★★\nThe otters loved the lanterns.", "testimonials") == "star_rows"
+def test_a_star_row_inside_a_testimonial_part_is_no_type_mismatch():
+    assert drop_reason(record(1), block(1, 0, "lead", parts=[part(FILLER), part("4.9 ★★★★★\nThe otters loved the lanterns.", "testimonial")])) == "star_rows"
 
 
 def test_star_rows_keeps_a_footnote_asterisk():
@@ -48,26 +48,33 @@ def test_the_first_filter_that_rejects_a_section_names_its_reason():
     assert reason(f"{FILLER}\n| loved it.\n★★★★★", "faq") == "pipe_for_i"
 
 
-def test_not_english_passes_invented_english():
-    assert not not_english(record(1), section(sentence(30), "body"))
+def test_not_english_passes_an_invented_english_part():
+    assert not not_english(part(sentence(30)))
 
 
-def test_not_english_fails_a_body_section_in_spanish():
-    assert not_english(record(1), section(spanish(30), "body"))
+def test_not_english_fails_a_body_copy_part_in_spanish():
+    assert not_english(part(spanish(30)))
 
 
-def test_not_english_passes_a_testimonials_section_in_spanish():
-    assert not not_english(record(1), section(spanish(30), "testimonials"))
+def test_not_english_passes_a_testimonial_part_in_spanish_whatever_its_block_type():
+    assert not not_english(part(spanish(30), "testimonial"))
 
 
 def checks(*sections):
-    return [(r["versionId"], b["id"], check) for r, b, check in dirty_sections(sections)]
+    return [(r["versionId"], b["id"], index, check) for r, b, index, check in dirty_sections(sections)]
+
+
+def test_a_spanish_part_is_named_by_its_index_and_a_block_without_parts_by_its_block():
+    swipe = record(1)
+    mixed = block(1, 0, "lead", parts=[part(FILLER, "headline"), part(spanish(30), "testimonial"), part(spanish(30), "body_copy")])
+    unswept = {key: value for key, value in block(2, 1).items() if key != "parts"}
+    assert checks((swipe, mixed), (swipe, unswept)) == [(10, 1, 2, "not_english"), (10, 2, None, "no_parts")]
 
 
 def test_a_section_printed_twice_on_its_page_is_not_dirty():
     swipe = record(1)
-    guarantee = {**block(1, 0), "text": FILLER}
-    assert checks((swipe, guarantee), (swipe, {**block(2, 3), "text": FILLER})) == []
+    guarantee = block(1, 0, text=FILLER)
+    assert checks((swipe, guarantee), (swipe, block(2, 3, text=FILLER))) == []
 
 
 def test_lines_a_section_repeats_do_not_drop_it():

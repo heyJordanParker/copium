@@ -2,7 +2,7 @@
 
 ## Lanes
 
-- review: session 271ac569-6828-48f2-8e57-e565eefcb2ae | files: copium/review.py, tests/test_review.py, .claude/loop/tick.py, .claude/skills/verify/features/review.md | next: docs/agents/20261212-review-page/task.md (running)
+- review: session 271ac569-6828-48f2-8e57-e565eefcb2ae | files: copium/review.py, tests/test_review.py, .claude/loop/tick.py, .claude/skills/verify/features/review.md | next: docs/agents/20261212-review-page-2/task.md (running)
 
 - builder: session 9d4da248-827d-4657-8e5b-62239aa78977 | files: copium/**, scripts/**, recipes/**, prompts/**, tests/**, pyproject.toml, uv.lock, README.md, ARCHITECTURE.md | next: docs/agents/20261212-copy-parts/task.md (running)
 
@@ -214,4 +214,20 @@
 - outcome: brief
 - design: docs/designs/20261212-review-page.md
 - brief: docs/agents/20261212-review-page/task.md, a review lane (copium/review.py, tests/test_review.py, .claude/loop/tick.py, .claude/skills/verify/features/review.md) started once the whole-page brief lands, since that brief touches tests/test_review.py
-- next: jarvis sees the screenshots before Jordan
+- verified: first page built, 15 tests, screenshots sent to jarvis (18147)
+- red: jarvis 18150: machine text, flat copy, no links to the original, no real-length proof; fixes in docs/agents/20261212-review-page-2/task.md
+- constructor 18177: records gain title, site and url (the swipe page with its screenshot), live soon; the first real swept long page arrives about 2026-12-14 morning UTC, with copy parts (sweep step 5 of 6). Until then the proof is an invented 3,000-word page in the parts shape
+- next: jarvis sees the fixed screenshots before Jordan
+
+## test_pull's oversized-page test failed once
+- source: review lane report, docs/agents/20261212-review-page/report.md (tests/test_pull.py::test_an_oversized_page_is_asked_again_with_half_the_limit failed with "Server-sent event exceeded the 7000 byte limit" during a full run at about 17:50Z)
+- stage: intake
+- evidence: the orchestrator reran tests/test_pull.py 5 times at about 18:00Z: 6 passed each time. A flaky test; triage reproduces it under load, as the earlier test_plan flake was (completion order)
+
+## The writer cannot tell which copy part it writes
+- source: jarvis 18161, 18169
+- stage: build
+- outcome: brief
+- design: docs/designs/20261212-copy-parts.md, last amendment (approved by jarvis 18169)
+- brief: docs/agents/20261212-part-rendering/task.md, builder lane, after the copy-parts brief returns DONE
+- next: send jarvis the whole-list round-trip count when the sweep lands

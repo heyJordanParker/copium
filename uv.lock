@@ -129,6 +129,7 @@ dev = [
 ]
 gpu = [
     { name = "flash-linear-attention", marker = "sys_platform == 'linux'" },
+    { name = "liger-kernel", marker = "sys_platform == 'linux'" },
 ]
 
 [package.metadata]
@@ -147,7 +148,10 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest" }]
-gpu = [{ name = "flash-linear-attention", marker = "sys_platform == 'linux'" }]
+gpu = [
+    { name = "flash-linear-attention", marker = "sys_platform == 'linux'" },
+    { name = "liger-kernel", marker = "sys_platform == 'linux'", specifier = ">=0.8.6" },
+]
 
 [[package]]
 name = "cryptography"
@@ -588,6 +592,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/c7/21/4d01196f217ed298371f6f31d11a973d3cdffb0b0a7239495915990f70b2/kernels-0.19.1-cp315-abi3.abi3t-win32.whl", hash = "sha256:3b2f4eddecc1e6bdd8268bc55311c813813370e8ff19e55103d2efadb474885a", size = 2229001, upload-time = "2026-11-27T12:54:45.324Z" },
     { url = "https://files.pythonhosted.org/packages/48/5d/324ea10dca9456f5e315e593ef79278af0e154295072fc42b396344e00ec/kernels-0.19.1-cp315-abi3.abi3t-win_amd64.whl", hash = "sha256:0b048108bbbc2eccb23dc570501b9ad9d8aab5f8bedfb32bcbc8e461374f1a61", size = 2677998, upload-time = "2026-11-27T12:54:46.861Z" },
     { url = "https://files.pythonhosted.org/packages/87/bf/5d724326026269c19346194e07417cc091a83a5bc8caee30fd4a3953ea3f/kernels-0.19.1-cp315-abi3.abi3t-win_arm64.whl", hash = "sha256:ef17f07c799993bbc6c1a92df14e252e029f9fd35b35f0bf783cc1cf100037f5", size = 2613639, upload-time = "2026-11-27T12:54:48.513Z" },
+]
+
+[[package]]
+name = "liger-kernel"
+version = "0.8.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "torch", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "triton", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f7/96/3b329624060f0d05c633063a3717e8c37b3b96c40b17e3961911f8673702/liger_kernel-0.8.6.tar.gz", hash = "sha256:0c342b62269d6bdc322a5666bed80325710b7bbc017188d98600f645b042409e", size = 6902047, upload-time = "2026-12-04T00:06:44.808Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/da/82/0aaa4d689e33962c0ce7a740b874b6cb1646dc4e8c77ef6cd93d9621f405/liger_kernel-0.8.6-py3-none-any.whl", hash = "sha256:6e7153a0efdca904780cc96c50ef3a8267736fb374c9f0ac7a353f522d3e0217", size = 936534, upload-time = "2026-12-04T00:06:43.582Z" },
 ]
 
 [[package]]

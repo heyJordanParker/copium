@@ -61,7 +61,7 @@ def test_pull_fails_on_a_wrong_token(fake, tmp_path, monkeypatch):
 
 def test_an_oversized_page_is_asked_again_with_half_the_limit(tmp_path, monkeypatch):
     records = [record(i) for i in range(1, 8)]
-    records[5] = record(6, blocks=[block(6001, 0, words=900)])
+    records[5] = record(6, blocks=[block(6001, 0, words=450)])
     monkeypatch.setenv("COPIUM_CONSTRUCTOR_TOKEN", "invented-token")
     with FakeConstructor(records, page_size=100, token="invented-token") as server:
         monkeypatch.setenv("COPIUM_CONSTRUCTOR_URL", server.url)
@@ -78,7 +78,7 @@ def test_an_oversized_page_is_asked_again_with_half_the_limit(tmp_path, monkeypa
 
 def test_a_single_record_over_the_limit_fails_the_pull(tmp_path, monkeypatch):
     monkeypatch.setenv("COPIUM_CONSTRUCTOR_TOKEN", "invented-token")
-    with FakeConstructor([record(1, blocks=[block(1001, 0, words=900)])], page_size=100, token="invented-token") as server:
+    with FakeConstructor([record(1, blocks=[block(1001, 0, words=450)])], page_size=100, token="invented-token") as server:
         monkeypatch.setenv("COPIUM_CONSTRUCTOR_URL", server.url)
         with pytest.raises(ExceptionGroup) as failure:
             constructor.pull(tmp_path, pause=no_pause, sse_event_limit=6000)

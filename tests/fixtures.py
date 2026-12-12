@@ -5,14 +5,20 @@ def sentence(count, offset=0):
     return " ".join(WORDS[(offset + i) % len(WORDS)] for i in range(count)).capitalize() + "."
 
 
-def block(block_id, position, block_type="hook", words=30, no_fit=None):
+def part(text, part_type="body_copy", by=None, number=None):
+    return {"type": part_type, "text": text, "by": by, "number": number, "tags": {}}
+
+
+def block(block_id, position, block_type="hook", words=30, no_fit=None, text=None, parts=None):
+    parts = parts if parts is not None else [part(text if text is not None else sentence(words, block_id))]
     return {
         "id": block_id,
         "position": position,
         "type": block_type,
-        "text": sentence(words, block_id),
+        "text": "\n".join(p["text"] for p in parts),
         "tags": {"type": block_type},
         "noFitReason": no_fit,
+        "parts": parts,
     }
 
 

@@ -14,7 +14,7 @@ LID_URL = "https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.bin
 LID_SHA256 = "7e69ec5451bc261cc7844e49e4792a85d7f09c06789ec800fc4a44aec362764e"
 LID_PATH = Path.home() / ".cache" / "copium" / "lid.176.bin"
 MIN_ENGLISH = 0.18
-ANY_LANGUAGE_TYPES = ("testimonials",)
+ANY_LANGUAGE_PARTS = ("testimonial",)
 
 
 def lines(text):
@@ -42,7 +42,7 @@ def pipe_for_i(record, block):
 
 
 def type_mismatch(record, block):
-    return block["type"] != "testimonials" and has_star_row(block["text"])
+    return any(part["type"] != "testimonial" and has_star_row(part["text"]) for part in block.get("parts", []))
 
 
 def star_rows(record, block):
@@ -92,9 +92,15 @@ def english_probability(text):
     return dict(zip(labels, scores)).get("__label__en", 0.0)
 
 
-def not_english(record, block):
-    return block["type"] not in ANY_LANGUAGE_TYPES and english_probability(block["text"]) < MIN_ENGLISH
+def not_english(part):
+    return part["type"] not in ANY_LANGUAGE_PARTS and english_probability(part["text"]) < MIN_ENGLISH
+
+
+def block_problems(block):
+    if "parts" not in block:
+        return [(None, "no_parts")]
+    return [(index, "not_english") for index, part in enumerate(block["parts"]) if not_english(part)]
 
 
 def dirty_sections(sections):
-    return sorted(((r, b, "not_english") for r, b in sections if not_english(r, b)), key=lambda f: (f[0]["swipeId"], f[0]["versionId"], f[1]["id"]))
+    return sorted(((r, b, index, check) for r, b in sections for index, check in block_problems(b)), key=lambda f: (f[0]["swipeId"], f[0]["versionId"], f[1]["id"], -1 if f[2] is None else f[2]))

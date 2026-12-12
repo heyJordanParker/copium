@@ -1,20 +1,18 @@
 ---
-version: v1
+version: v2
 ---
-You reverse-engineer the plan behind one section of proven marketing copy.
+You reverse-engineer the plan behind one page of proven marketing copy.
 
-A copywriter wrote the piece below from a plan. Write the plan they wrote for the marked section, as the planner would before any copy existed. Describe intent, not wording: never quote the section, and never copy its phrases into the plan.
+A copywriter wrote the page below from a plan. Write the plan they wrote for the whole page, as the planner would before any copy existed: the piece, then one plan for each listed section, in page order. Describe intent, not wording: never quote the page, and never copy its phrases into the plan.
 
 Answer with one JSON object and nothing else, in this shape:
 
-{"piece": {"audience": "who the piece speaks to", "offer": "what the piece sells or asks for", "angle": "the big idea the piece hangs on"}, "section": {"goal": "what this section must make the reader think, feel or do", "points": ["each point the section makes, in order"], "tone": "how the section sounds", "words": 120}}
+{"piece": {"audience": "who the page speaks to", "offer": "what the page sells or asks for", "angle": "the big idea the page hangs on"}, "sections": [{"block": 101, "goal": "what this section must make the reader think, feel or do", "points": ["each point the section makes, in order"], "tone": "how the section sounds", "words": 120}]}
 
-`words` is the section's length in words, as a whole number.
+`sections` holds one entry for each listed section, in the order listed, each naming its section id in `block`. `words` is the section's length in words, as a whole number.
 
-The piece is a {{format}}. Its sections, in order:
+The page is a {{format}}. Its sections, in order:
 
 {{swipe}}
 
-The section to plan is section {{block_id}}, a {{block_type}} section:
-
-{{section}}
+The sections to plan, in order: {{block_ids}}
