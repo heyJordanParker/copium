@@ -32,7 +32,7 @@ def test_a_star_row_inside_a_testimonial_part_keeps_its_block():
     assert drop_reason(record(1), block(1, 0, "lead", parts=[part(FILLER), part("4.9 ★★★★★\nThe otters loved the lanterns.", "testimonial")])) is None
 
 
-def test_star_rows_keeps_a_footnote_asterisk():
+def test_type_mismatch_keeps_a_footnote_asterisk():
     assert reason(f"{FILLER}\n*Lanterns ship within the harbor only.", "faq") is None
 
 

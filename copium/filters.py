@@ -47,17 +47,13 @@ def type_mismatch(record, block):
     return any(part["type"] != "testimonial" and has_star_row(part["text"]) for part in block.get("parts", []))
 
 
-def star_rows(record, block):
-    return any(part["type"] != "testimonial" and has_star_row(part["text"]) for part in block.get("parts", []))
-
-
 def ui_lines(record, block):
     rows = lines(block["text"])
     widgets = [row for row in rows if not any(c.isalnum() for c in row) or LONE_NUMBER.fullmatch(row)]
     return len(rows) >= 5 and len(widgets) / len(rows) > 0.2
 
 
-QUALITY_FILTERS = [pipe_for_i, type_mismatch, star_rows, ui_lines]
+QUALITY_FILTERS = [pipe_for_i, type_mismatch, ui_lines]
 FILTERS = [flagged_swipe, no_fit, under_20_words, *QUALITY_FILTERS]
 QUALITY_REASONS = tuple(f.__name__ for f in QUALITY_FILTERS)
 REASONS = tuple(f.__name__ for f in FILTERS)

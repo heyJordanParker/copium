@@ -11,7 +11,7 @@ from copium.split import split_of
 from tests.fake_planner import written_plan
 from tests.fixtures import block, part, record, sentence
 
-NO_DROPS = dict.fromkeys(["flagged_swipe", "no_fit", "other_format", "under_20_words", "pipe_for_i", "type_mismatch", "star_rows", "ui_lines", "no_plan"], 0)
+NO_DROPS = dict.fromkeys(["flagged_swipe", "no_fit", "other_format", "under_20_words", "pipe_for_i", "type_mismatch", "ui_lines", "no_plan"], 0)
 
 
 def plan_row(swipe, model="invented-model", angle="light brings otters home", blocks=None):
@@ -103,7 +103,7 @@ def test_build_counts_every_section_once_under_train_held_out_or_one_reason(tmp_
     dataset = tmp_path / "datasets" / "first"
     sft = json.loads((dataset / "dataset.json").read_text())["sft"]
     manifest = json.loads((snapshot / "manifest.json").read_text())
-    assert sft["dropped"] == {"flagged_swipe": 2, "no_fit": 1, "other_format": 2, "under_20_words": 1, "pipe_for_i": 1, "type_mismatch": 1, "star_rows": 0, "ui_lines": 1, "no_plan": 2}
+    assert sft["dropped"] == {"flagged_swipe": 2, "no_fit": 1, "other_format": 2, "under_20_words": 1, "pipe_for_i": 1, "type_mismatch": 1, "ui_lines": 1, "no_plan": 2}
     assert (sft["train"], sft["held_out"], sft["sections"]) == (1, 1, 3)
     assert sft["total"] == sft["sections"] + sum(sft["dropped"].values()) == manifest["blockCount"] == 14
     excluded = read(dataset / "excluded.jsonl")
