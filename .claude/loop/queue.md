@@ -2,9 +2,9 @@
 
 ## Lanes
 
-- review: session 271ac569-6828-48f2-8e57-e565eefcb2ae | files: copium/review.py, tests/test_review.py, .claude/loop/tick.py, .claude/skills/verify/features/review.md | next: docs/agents/20261212-section-plan-layout/task.md (running), then docs/agents/20261212-review-parse/task.md once the part-rendering brief lands
+- review: session 271ac569-6828-48f2-8e57-e565eefcb2ae | files: copium/review.py, tests/test_review.py, .claude/loop/tick.py, .claude/skills/verify/features/review.md | next: docs/agents/20261212-review-parse/task.md (running)
 
-- builder: session 9d4da248-827d-4657-8e5b-62239aa78977 | files: copium/**, scripts/**, recipes/**, prompts/**, tests/**, pyproject.toml, uv.lock, README.md, ARCHITECTURE.md | next: docs/agents/20261212-part-rendering/task.md (running)
+- builder: session 9d4da248-827d-4657-8e5b-62239aa78977 | files: copium/**, scripts/**, recipes/**, prompts/**, tests/**, pyproject.toml, uv.lock, README.md, ARCHITECTURE.md | next: docs/agents/20261212-delete-star-rows/task.md (running)
 
 ## Round 2 on a fresh, clean snapshot
 - source: jarvis 2026-12-11 message 17144: Jordan does not mark the round 1 page; round 2 waits until constructor reports its library clean and in page order, then rebuilds from a fresh snapshot, trains, and opens a new 20-section page. No GPU before the rebuild; the $22 cap stands.
@@ -215,7 +215,7 @@
 - design: docs/designs/20261212-review-page.md
 - brief: docs/agents/20261212-review-page/task.md, a review lane (copium/review.py, tests/test_review.py, .claude/loop/tick.py, .claude/skills/verify/features/review.md) started once the whole-page brief lands, since that brief touches tests/test_review.py
 - verified: first page built, 15 tests, screenshots sent to jarvis (18147)
-- red: jarvis 18150: machine text, flat copy, no links to the original, no real-length proof; fixes in docs/agents/20261212-review-page-2/task.md
+- fixed: jarvis 18150's four fixes landed in docs/agents/20261212-review-page-2 (3bfe85f); jarvis accepted the original column (18212); section plans as rows landed (18226). Open: draft column via parse_page (review-parse, running), real swept page screenshots (about 2026-12-14)
 - constructor 18177: records gain title, site and url (the swipe page with its screenshot), live soon; the first real swept long page arrives about 2026-12-14 morning UTC, with copy parts (sweep step 5 of 6). Until then the proof is an invented 3,000-word page in the parts shape
 - next: jarvis sees the fixed screenshots before Jordan
 
@@ -231,3 +231,4 @@
 - design: docs/designs/20261212-copy-parts.md, last amendment (approved by jarvis 18169)
 - brief: docs/agents/20261212-part-rendering/task.md, builder lane, after the copy-parts brief returns DONE
 - next: send jarvis the whole-list round-trip count when the sweep lands
+- planner v3: every swept page is replanned at prompt v3 once the sweep lands (plans are keyed by prompt version)
