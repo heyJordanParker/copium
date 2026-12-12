@@ -1,0 +1,30 @@
+# Planner and build read constructor's copy parts
+
+Status: decided by the orchestrator under jarvis's direction (18036). It builds after docs/designs/20261212-whole-page-examples.md lands.
+
+## What constructor's sweep changes (constructor, 18056)
+
+- Every swept swipe gets a new versionId. Records keep their fields; `listVersions` gains `copyParts`.
+- Each block keeps `id, position, type, text, noFitReason, tags` and gains `parts`: an ordered list of `{type, text, by, number, tags}`. Part types are pre_head, headline, deck, subhead, body_copy, bullet, testimonial, pull_quote, caption, call_to_action, ps.
+- A block's `text` always equals its parts' texts joined with "\n". A bullet's printed number sits in `number`, not in `text`. A testimonial's printed speaker sits in `by`, not in `text`.
+- Block types pre_headline, headline, subheadline, call_to_action and ps are gone; their lines are parts of the block they serve. Chrome blocks (header, navigation, footer, sidebar, ad_block) are left out of dataset.records.
+- A non-English part of any type but testimonial removes its block in constructor's ledger.
+
+## Decisions
+
+Decision: copium/filters.py, copium/build.py, copium/plan.py, prompts/reverse_plan.md, prompts/writer_system.md
+Precedent: constructor's own `text` rule, the page as printed: parts joined by line in array order. copium renders the same lines and restores the two printed details the parts split out: a bullet's number and a testimonial's speaker.
+First principles: the writer learns copy as the reader sees it. A numbered list without its numbers and a quote without its speaker are not the page the copywriter shipped, and the part structure is what a planner hands a copywriter ("a headline, a deck, three bullets, a quote").
+
+1. **One rendering for a block.** Each part on its own line, in array order. A bullet with a `number` prints as `<number>. <text>`. A testimonial with a `by` prints its text, then `by` on the next line. A page is its kept blocks in `position` order, joined by one blank line. The planner's input and the training completion both use this rendering.
+2. **The page plan carries each section's parts.** Each section plan gains `parts`, the ordered part types, copied from the data and never written by the planner. The writer system prompt says each section is written in its listed parts, in order.
+3. **The English check runs per part.** lid.176 English probability under 0.18 on any part whose type is not `testimonial` refuses the build, as today, naming swipe, version, block and part index. The `testimonials` block-type exemption is replaced by the testimonial part exemption.
+4. **The star-row check runs per part.** `type_mismatch` drops a block when a part that is not a testimonial holds a star row, so a rated quote inside a lead keeps its block.
+5. **A block without `parts` refuses the build**, naming it. copium reads one shape; unswept snapshots no longer build.
+6. The other capture filters keep reading block `text`, which constructor guarantees equal to the parts.
+
+## Cost
+
+- One builder brief, about half a day, after the whole-page brief.
+- Replanning every swept page, because each gets a new versionId: one planner call per page, about 60 to 80 calls, about 20 minutes on the subscription, no Vast spend.
+- Round cost unchanged, about $2.20 plus $0.80 for the smoke round: bullet numbers, bylines and the parts lists add a few tokens per page.
