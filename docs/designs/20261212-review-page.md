@@ -28,7 +28,7 @@ One card per held-out page, in a fixed order:
 
 ## Sections in the draft
 
-The writer separates sections with a line holding only `---`, the Markdown thematic break, in its training completion and so in its drafts. The review splits a draft on those lines to pair each draft section with its plan section and original section. No section on the 2026-12-12T154116Z snapshot holds a `---` line, so the separator never collides with copy. The separator joins the page rendering in docs/designs/20261212-copy-parts.md.
+The writer separates sections with a line holding only `---`, the Markdown thematic break, in its training completion and so in its drafts. The review splits a draft on those lines to pair each draft section with its plan section and original section. No section on the 2026-12-12T154116Z snapshot holds a `---` line, and the build refuses any page whose copy holds a line of only `---`, naming it, so the separator can never collide with copy (jarvis, 18084). The separator joins the page rendering in docs/designs/20261212-copy-parts.md.
 
 ## Storage
 
