@@ -185,7 +185,7 @@ h2 {{ font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: 
 dl {{ margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; }} dt {{ font-weight: 600; }} dd {{ margin: 0; }}
 .note {{ background: #fff4d6; padding: 6px 10px; border-radius: 6px; margin: 8px 0; }}
 .row {{ display: grid; grid-template-columns: 1fr 1fr; gap: 16px; border-top: 1px solid #eee; padding: 10px 0; }}
-.planned {{ grid-column: 1 / 3; color: #555; font-size: 13px; }}
+.planned {{ grid-column: 1 / 3; color: #555; font-size: 13px; }} .planned dt {{ color: #333; }}
 .copy h1 {{ font-size: 24px; line-height: 1.25; margin: .2em 0 .4em; }}
 .copy h2 {{ font-size: 19px; text-transform: none; letter-spacing: 0; color: #222; margin: .6em 0 .3em; }}
 .copy h3 {{ font-size: 16px; margin: .6em 0 .3em; }}
@@ -266,21 +266,31 @@ def question_html(question, responses, page):
     return f"<fieldset>{legend}{inputs}</fieldset>"
 
 
-def section_line(number, planned):
+def part_runs(parts):
+    runs = []
+    for part in parts:
+        if runs and runs[-1][0] == part:
+            runs[-1][1] += 1
+        else:
+            runs.append([part, 1])
+    return ", ".join(("P.S." if part == "ps" else plain(part)) + (f" \u00d7{count}" if count > 1 else "") for part, count in runs)
+
+
+def section_html(number, planned):
     if planned is None:
-        return f"Section {number}: not in the plan."
-    parts = [f"Section {number}: {plain(planned['type'])}." if planned.get("type") else f"Section {number}."]
+        return f'<dl class="planned"><dt>Section</dt><dd>{number}: not in the plan</dd></dl>'
+    rows = [("Section", escape(f"{number}: {plain(planned['type'])}" if planned.get("type") else str(number)))]
     if planned.get("goal"):
-        parts.append(f"Goal: {planned['goal']}.")
+        rows.append(("Goal", escape(str(planned["goal"]))))
     if planned.get("points"):
-        parts.append(f"Points: {'; '.join(map(str, planned['points']))}.")
+        rows.append(("Points", "<br>".join(escape(str(point)) for point in planned["points"])))
     if planned.get("parts"):
-        parts.append(f"Parts: {', '.join(plain(part) for part in planned['parts'])}.")
+        rows.append(("Parts", escape(part_runs(planned["parts"]))))
     if planned.get("tone"):
-        parts.append(f"Tone: {planned['tone']}.")
+        rows.append(("Tone", escape(str(planned["tone"]))))
     if planned.get("words"):
-        parts.append(f"About {planned['words']} words.")
-    return " ".join(parts)
+        rows.append(("Length", f"About {planned['words']} words"))
+    return '<dl class="planned">' + "".join(f"<dt>{label}</dt><dd>{value}</dd>" for label, value in rows) + "</dl>"
 
 
 def form_html(pair, section, saved, form_id=None):
@@ -317,7 +327,7 @@ def card_html(index, pair, saved, record):
     for i in range(max(len(draft), len(original))):
         form_id = f"page{index}-section{i + 1}"
         section_answer = saved.get((pair["versionId"], i))
-        plan_line = f'<div class="planned">{escape(section_line(i + 1, planned[i] if i < len(planned) else None))}</div>'
+        plan_line = section_html(i + 1, planned[i] if i < len(planned) else None)
         draft_cell = (
             f'<div class="draft copy{" scored" if section_answer else ""}" data-form="{form_id}" title="Click to score section {i + 1}">{parts_html(text_parts(draft[i]))}</div>'
             if i < len(draft) else "<div></div>"

@@ -164,7 +164,7 @@ def test_original_renders_from_the_record_block_parts_with_plain_labels(tmp_path
     assert "<h1>Round 2</h1>" in page
     assert '<div class="copy"><p class="pre-head">For otter keepers</p><h1>Bring them home</h1>' in page
     assert "<dt>Audience</dt><dd>tired otter keepers</dd>" in page
-    assert "Section 2: Call to action. Goal: ask for the subscription. Points: one lantern a month. Parts: Call to action. Tone: plain. About 5 words." in page
+    assert '<dl class="planned"><dt>Section</dt><dd>2: Call to action</dd><dt>Goal</dt><dd>ask for the subscription</dd><dt>Points</dt><dd>one lantern a month</dd><dt>Parts</dt><dd>Call to action</dd><dt>Tone</dt><dd>plain</dd><dt>Length</dt><dd>About 5 words</dd></dl>' in page
 
 
 def test_page_escapes_raw_html_in_copy(tmp_path):
@@ -198,3 +198,12 @@ def test_served_page_shows_no_machine_text(tmp_path):
     for machine in ("first", "outputs/round-2", "round-2", "1001", "sales_page", "call_to_action", "problem_aware"):
         assert machine not in seen, machine
     assert "<dt>Awareness</dt><dd>Problem aware</dd>" in page
+
+
+def test_section_plan_shows_one_labeled_row_per_field_with_points_per_line_and_parts_collapsed():
+    planned = {"type": "lead", "goal": "hook the keeper", "points": ["otters wander", "lanterns guide them"], "parts": ["headline", "bullet", "bullet", "bullet", "body_copy", "bullet"], "tone": "warm", "words": 400}
+    assert review.section_html(1, planned) == (
+        '<dl class="planned"><dt>Section</dt><dd>1: Lead</dd><dt>Goal</dt><dd>hook the keeper</dd>'
+        "<dt>Points</dt><dd>otters wander<br>lanterns guide them</dd>"
+        "<dt>Parts</dt><dd>Headline, Bullet \u00d73, Body copy, Bullet</dd><dt>Tone</dt><dd>warm</dd><dt>Length</dt><dd>About 400 words</dd></dl>"
+    )

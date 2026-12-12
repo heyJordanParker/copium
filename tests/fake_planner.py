@@ -17,7 +17,7 @@ def written_plan(block_ids=(1001, 1002), words=42):
 
 
 def asked_blocks(messages):
-    return json.loads(re.search(r"The sections to plan, in order: (\[.*\])", messages[0]["content"]).group(1))
+    return json.loads(re.search(r"The section ids, in the order of the sections above: (\[.*\])", messages[0]["content"]).group(1))
 
 
 def page_answer(messages):

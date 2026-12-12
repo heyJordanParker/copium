@@ -8,6 +8,7 @@ import yaml
 from openai import AsyncOpenAI
 
 from copium.filters import drop_reason
+from copium.render import render_page
 
 PROMPT_PATH = Path(__file__).parent.parent / "prompts" / "reverse_plan.md"
 IN_FLIGHT = 2
@@ -53,7 +54,7 @@ def page_blocks(record):
 
 
 def render_prompt(template, record):
-    swipe = "\n\n".join(f"[section {b['id']}, {b['type']}]\n{b['text']}" for b in sorted(record["blocks"], key=lambda b: b["position"]))
+    swipe = render_page(page_blocks(record))
     values = {"format": record["format"], "swipe": swipe, "block_ids": json.dumps([b["id"] for b in page_blocks(record)])}
     for name, value in values.items():
         template = template.replace("{{" + name + "}}", value)

@@ -6,6 +6,7 @@ import pytest
 from copium.cli import main
 from copium.constructor import write_snapshot
 from copium.filters import drop_reason
+from copium.render import render_page
 from copium.split import split_of
 from tests.fake_planner import written_plan
 from tests.fixtures import block, part, record, sentence
@@ -17,7 +18,7 @@ def plan_row(swipe, model="invented-model", angle="light brings otters home", bl
     blocks = blocks if blocks is not None else [b for b in sorted(swipe["blocks"], key=lambda b: b["position"]) if drop_reason(swipe, b) is None]
     plan = written_plan([b["id"] for b in blocks])
     sections = [{**section, "type": b["type"], "parts": [part["type"] for part in b["parts"]]} for section, b in zip(plan["sections"], blocks)]
-    return {"versionId": swipe["versionId"], "model": model, "promptVersion": "v2", "swipeId": swipe["swipeId"], "plan": {"piece": {**plan["piece"], "format": swipe["format"], "awareness": "problem_aware", "angle": angle}, "sections": sections}}
+    return {"versionId": swipe["versionId"], "model": model, "promptVersion": "v3", "swipeId": swipe["swipeId"], "plan": {"piece": {**plan["piece"], "format": swipe["format"], "awareness": "problem_aware", "angle": angle}, "sections": sections}}
 
 
 def setup_data(tmp_path, records, rows):
@@ -45,20 +46,20 @@ def test_build_writes_one_page_plan_in_whole_page_out_example_per_swipe_version(
     assert [m["role"] for m in example["prompt"]] == ["system", "user"]
     assert example["prompt"][0]["content"].startswith("You are a direct-response copywriter.")
     first, second = block(1001, 0), block(1002, 1, "offer")
-    assert example["completion"] == [{"role": "assistant", "content": f"{first['text']}\n\n{second['text']}"}]
+    assert example["completion"] == [{"role": "assistant", "content": render_page([first, second])}]
     plan = json.loads(example["prompt"][1]["content"])
     assert plan["piece"] == rows[0]["plan"]["piece"]
     assert plan["sections"] == [
         {"type": "hook", "parts": ["body_copy"], "goal": "make the reader picture a calm harbor", "points": ["otters wander", "lanterns guide them"], "tone": "warm", "words": 30},
         {"type": "offer", "parts": ["body_copy"], "goal": "make the reader picture a calm harbor", "points": ["otters wander", "lanterns guide them"], "tone": "warm", "words": 30},
     ]
-    assert json.loads((tmp_path / "datasets" / "first" / "dataset.json").read_text()) == {"snapshot": str(snapshot), "plannerModel": "invented-model", "promptVersion": "v2", "formats": ["sales_page"], "sft": {"total": 9, "train": 1, "held_out": 1, "sections": 4, "dropped": {**NO_DROPS, "flagged_swipe": 2, "no_fit": 1, "under_20_words": 2}}}
+    assert json.loads((tmp_path / "datasets" / "first" / "dataset.json").read_text()) == {"snapshot": str(snapshot), "plannerModel": "invented-model", "promptVersion": "v3", "formats": ["sales_page"], "sft": {"total": 9, "train": 1, "held_out": 1, "sections": 4, "dropped": {**NO_DROPS, "flagged_swipe": 2, "no_fit": 1, "under_20_words": 2}}}
     assert capsys.readouterr().out.endswith(": 1 train and 1 held_out pages from 4 sections, 5 sections dropped, see dataset.json\n")
 
 
 def test_build_uses_only_the_given_planner_models_page_plans_at_the_current_prompt_version(tmp_path, capsys, monkeypatch):
     swipe, other = record(1), record(2)
-    rows = [plan_row(swipe, angle="mine"), plan_row(swipe, model="other", angle="other model"), {**plan_row(other, angle="old prompt"), "promptVersion": "v1"}]
+    rows = [plan_row(swipe, angle="mine"), plan_row(swipe, model="other", angle="other model"), {**plan_row(other, angle="old prompt"), "promptVersion": "v2"}]
     snapshot = setup_data(tmp_path, [swipe, other], rows)
     monkeypatch.setenv("COPIUM_PLANNER_MODEL", "invented-model")
     main(["--data", str(tmp_path), "build", str(snapshot), "--name", "first", "--format", "sales_page"])
@@ -102,8 +103,8 @@ def test_build_counts_every_section_once_under_train_held_out_or_one_reason(tmp_
     dataset = tmp_path / "datasets" / "first"
     sft = json.loads((dataset / "dataset.json").read_text())["sft"]
     manifest = json.loads((snapshot / "manifest.json").read_text())
-    assert sft["dropped"] == {"flagged_swipe": 2, "no_fit": 1, "other_format": 2, "under_20_words": 1, "pipe_for_i": 1, "type_mismatch": 1, "star_rows": 1, "ui_lines": 1, "no_plan": 2}
-    assert (sft["train"], sft["held_out"], sft["sections"]) == (1, 1, 2)
+    assert sft["dropped"] == {"flagged_swipe": 2, "no_fit": 1, "other_format": 2, "under_20_words": 1, "pipe_for_i": 1, "type_mismatch": 1, "star_rows": 0, "ui_lines": 1, "no_plan": 2}
+    assert (sft["train"], sft["held_out"], sft["sections"]) == (1, 1, 3)
     assert sft["total"] == sft["sections"] + sum(sft["dropped"].values()) == manifest["blockCount"] == 14
     excluded = read(dataset / "excluded.jsonl")
     assert len(excluded) == sum(sft["dropped"].values())
@@ -112,7 +113,7 @@ def test_build_counts_every_section_once_under_train_held_out_or_one_reason(tmp_
     assert (dataset / "constructor-report.md").read_text() == (
         f"# constructor report: first from {snapshot}\n\n"
         "- swipe 1: pipe_for_i 1 (block 1002); type_mismatch 1 (block 1003)\n"
-        "- swipe 19: star_rows 1 (block 19002); ui_lines 1 (block 19003)\n"
+        "- swipe 19: ui_lines 1 (block 19003)\n"
     )
 
 
@@ -203,7 +204,7 @@ def test_a_section_printed_twice_on_its_page_stays_twice_in_the_page(tmp_path):
     main(["--data", str(tmp_path), "build", str(snapshot), "--name", "twice", "--format", "sales_page", "--planner-model", "invented-model"])
     [page] = read(tmp_path / "datasets" / "twice" / "sft" / "train.jsonl")
     offer = block(1002, 1, "offer")["text"]
-    assert page["completion"][0]["content"] == f"{block(1001, 0)['text']}\n\n{offer}\n\n{offer}"
+    assert page["completion"][0]["content"] == render_page([block(1001, 0), block(1002, 1, "offer"), block(1003, 2, "offer", text=offer)])
     assert len(json.loads(page["prompt"][1]["content"])["sections"]) == 3
 
 
@@ -229,7 +230,7 @@ def test_a_swept_page_keeps_a_spanish_testimonial_part_and_its_plan_lists_the_pa
     snapshot = setup_data(tmp_path, [swipe], [plan_row(swipe)])
     main(["--data", str(tmp_path), "build", str(snapshot), "--name", "swept", "--format", "sales_page", "--planner-model", "invented-model"])
     [page] = read(tmp_path / "datasets" / "swept" / "sft" / "train.jsonl")
-    assert page["completion"][0]["content"] == f"{lead['text']}\n\n{block(1002, 1, 'offer')['text']}"
+    assert page["completion"][0]["content"] == render_page([lead, block(1002, 1, "offer")])
     plan = json.loads(page["prompt"][1]["content"])
     assert [section["parts"] for section in plan["sections"]] == [["headline", "body_copy", "bullet", "testimonial", "testimonial"], ["body_copy"]]
 
@@ -243,3 +244,18 @@ def test_a_spanish_body_copy_part_refuses_the_build_naming_its_part(tmp_path, ca
 def test_a_kept_block_without_parts_refuses_the_build_naming_it(tmp_path, capsys):
     unswept = {key: value for key, value in block(1002, 1).items() if key != "parts"}
     assert refused(tmp_path, capsys, [record(1, blocks=[block(1001, 0), unswept])]) == "swipe 1 version 10 block 1002: no_parts\n"
+
+
+def test_a_page_with_an_xml_illegal_character_refuses_the_build_naming_its_block(tmp_path, capsys):
+    broken = block(1002, 1, parts=[part(sentence(24, 2) + "\x01")])
+    assert refused(tmp_path, capsys, [record(1, blocks=[block(1001, 0), broken])]) == "swipe 1 version 10 block 1002: xml_illegal\n"
+
+
+def test_a_lead_holding_a_starred_testimonial_part_builds(tmp_path):
+    lead = block(1001, 0, "lead", parts=[part(sentence(24, 1)), part("4.9 ★★★★★\nThe otters loved the lanterns.", "testimonial", by="Mara")])
+    swipe = record(1, blocks=[lead])
+    snapshot = setup_data(tmp_path, [swipe], [plan_row(swipe)])
+    main(["--data", str(tmp_path), "build", str(snapshot), "--name", "starred", "--format", "sales_page", "--planner-model", "invented-model"])
+    [page] = read(tmp_path / "datasets" / "starred" / "sft" / "train.jsonl")
+    assert page["completion"][0]["content"] == render_page([lead])
+    assert '<testimonial by="Mara">4.9 ★★★★★\nThe otters loved the lanterns.</testimonial>' in page["completion"][0]["content"]

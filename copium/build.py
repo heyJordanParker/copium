@@ -5,6 +5,7 @@ from pathlib import Path
 
 from copium.calibrate import calibration_path, copy_strength, passing_rho
 from copium.filters import QUALITY_REASONS, REASONS, dirty_sections, drop_reason
+from copium.render import render_page
 from copium.plan import PROMPT_VERSION, read_swipes, word_count
 from copium.split import split_of
 
@@ -68,7 +69,7 @@ def sft_examples(records, plans, formats, excluded, min_score=None, swipes=None)
                 "swipeId": record["swipeId"],
                 "versionId": record["versionId"],
                 "prompt": writer_prompt(writer_plan(plan, kept)),
-                "completion": [{"role": "assistant", "content": "\n\n".join(b["text"] for b in kept)}],
+                "completion": [{"role": "assistant", "content": render_page(kept)}],
             }
 
 

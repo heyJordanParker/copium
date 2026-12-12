@@ -2,9 +2,9 @@
 
 ## Lanes
 
-- review: session 271ac569-6828-48f2-8e57-e565eefcb2ae | files: copium/review.py, tests/test_review.py, .claude/loop/tick.py, .claude/skills/verify/features/review.md | next: docs/agents/20261212-review-page-2/task.md (running)
+- review: session 271ac569-6828-48f2-8e57-e565eefcb2ae | files: copium/review.py, tests/test_review.py, .claude/loop/tick.py, .claude/skills/verify/features/review.md | next: docs/agents/20261212-section-plan-layout/task.md (running), then docs/agents/20261212-review-parse/task.md once the part-rendering brief lands
 
-- builder: session 9d4da248-827d-4657-8e5b-62239aa78977 | files: copium/**, scripts/**, recipes/**, prompts/**, tests/**, pyproject.toml, uv.lock, README.md, ARCHITECTURE.md | next: docs/agents/20261212-copy-parts/task.md (running)
+- builder: session 9d4da248-827d-4657-8e5b-62239aa78977 | files: copium/**, scripts/**, recipes/**, prompts/**, tests/**, pyproject.toml, uv.lock, README.md, ARCHITECTURE.md | next: docs/agents/20261212-part-rendering/task.md (running)
 
 ## Round 2 on a fresh, clean snapshot
 - source: jarvis 2026-12-11 message 17144: Jordan does not mark the round 1 page; round 2 waits until constructor reports its library clean and in page order, then rebuilds from a fresh snapshot, trains, and opens a new 20-section page. No GPU before the rebuild; the $22 cap stands.

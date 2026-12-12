@@ -3,6 +3,7 @@ import json
 import pytest
 
 from copium import plan
+from copium.render import render_page
 from tests.fake_planner import FakePlanner, asked_blocks, page_answer, written_plan
 from tests.fixtures import block, part, record
 
@@ -28,7 +29,7 @@ def test_plan_writes_one_validated_page_plan_per_page_with_usable_sections(plann
     assert sorted(r["versionId"] for r in rows) == [10, 30]
     assert len(planner.requests) == 2
     page = next(r for r in rows if r["versionId"] == 30)
-    assert (page["model"], page["promptVersion"], page["swipeId"]) == ("invented-model", "v2", 3)
+    assert (page["model"], page["promptVersion"], page["swipeId"]) == ("invented-model", "v3", 3)
     assert "blockId" not in page
     assert page["plan"] == {
         "piece": {"format": "sales_page", "audience": "tired otter keepers", "awareness": "problem_aware", "offer": "a lantern subscription", "angle": "light brings otters home"},
@@ -44,7 +45,8 @@ def test_the_prompt_carries_the_whole_page_and_lists_the_sections_to_plan_in_ord
     plan.plan([swipe], tmp_path)
     messages = planner.requests[0]["messages"]
     prompt = messages[0]["content"]
-    assert all(b["text"] in prompt for b in swipe["blocks"])
+    assert render_page([swipe["blocks"][1], swipe["blocks"][0]]) in prompt
+    assert swipe["blocks"][2]["text"] not in prompt
     assert asked_blocks(messages) == [1001, 1002]
     assert "{{" not in prompt
     assert not prompt.startswith("---")
@@ -141,7 +143,7 @@ def test_an_answer_still_invalid_after_one_retry_is_reported_and_left_unheld(tmp
 
 
 def test_failures_keep_the_order_of_the_pages_given_when_answers_arrive_out_of_order(tmp_path, monkeypatch):
-    with FakePlanner(answer=lambda messages: "not json", hold=("in order: [1001, 1002]", "in order: [2001, 2002]", plan.ATTEMPTS)) as fake:
+    with FakePlanner(answer=lambda messages: "not json", hold=("sections above: [1001, 1002]", "sections above: [2001, 2002]", plan.ATTEMPTS)) as fake:
         use_planner(monkeypatch, fake)
         planned, failures = plan.plan([record(1), record(2)], tmp_path)
     assert planned == 0

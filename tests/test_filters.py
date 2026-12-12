@@ -28,8 +28,8 @@ def test_type_mismatch_drops_a_block_whose_non_testimonial_part_holds_a_star_row
     assert drop_reason(record(1), block(1, 0, "testimonials", parts=[part(FILLER, "testimonial"), part("★★★★★\nThe otters loved the lanterns.")])) == "type_mismatch"
 
 
-def test_a_star_row_inside_a_testimonial_part_is_no_type_mismatch():
-    assert drop_reason(record(1), block(1, 0, "lead", parts=[part(FILLER), part("4.9 ★★★★★\nThe otters loved the lanterns.", "testimonial")])) == "star_rows"
+def test_a_star_row_inside_a_testimonial_part_keeps_its_block():
+    assert drop_reason(record(1), block(1, 0, "lead", parts=[part(FILLER), part("4.9 ★★★★★\nThe otters loved the lanterns.", "testimonial")])) is None
 
 
 def test_star_rows_keeps_a_footnote_asterisk():

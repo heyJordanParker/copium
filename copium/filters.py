@@ -4,6 +4,8 @@ import urllib.request
 from functools import cache
 from pathlib import Path
 
+from copium.render import round_trip_problem
+
 MIN_WORDS = 20
 RATING_STARS = "★☆⭐"
 STARS = RATING_STARS + "✦✩✪✫✬✭✮✯✰*"
@@ -46,7 +48,7 @@ def type_mismatch(record, block):
 
 
 def star_rows(record, block):
-    return has_star_row(block["text"])
+    return any(part["type"] != "testimonial" and has_star_row(part["text"]) for part in block.get("parts", []))
 
 
 def ui_lines(record, block):
@@ -99,6 +101,9 @@ def not_english(part):
 def block_problems(block):
     if "parts" not in block:
         return [(None, "no_parts")]
+    problem = round_trip_problem(block)
+    if problem is not None:
+        return [(None, problem)]
     return [(index, "not_english") for index, part in enumerate(block["parts"]) if not_english(part)]
 
 
