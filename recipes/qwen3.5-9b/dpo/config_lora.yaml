@@ -2,14 +2,10 @@ model_name_or_path: Qwen/Qwen3.5-9B
 dtype: bfloat16
 attn_implementation: sdpa
 
-load_in_4bit: true
-bnb_4bit_quant_type: nf4
-use_bnb_nested_quant: true
-
-sft_adapter: outputs/qwen3.5-9b-sft-qlora
+sft_adapter: outputs/qwen3.5-9b-sft-lora
 dataset_dir: data/datasets/NAME/dpo
 
-output_dir: outputs/qwen3.5-9b-dpo-qlora
+output_dir: outputs/qwen3.5-9b-dpo-lora
 bf16: true
 beta: 0.01
 loss_type: [sigmoid]

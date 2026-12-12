@@ -7,9 +7,10 @@ from pathlib import Path
 import yaml
 from openai import AsyncOpenAI
 
+from copium.filters import drop_reason
+
 PROMPT_PATH = Path(__file__).parent.parent / "prompts" / "reverse_plan.md"
 IN_FLIGHT = 2
-MIN_WORDS = 20
 PIECE_FIELDS = {"audience", "offer", "angle"}
 SECTION_FIELDS = {"goal", "points", "tone", "words"}
 ATTEMPTS = 2
@@ -29,9 +30,11 @@ def word_count(text):
 
 
 def usable_blocks(record):
-    if record["flags"]:
-        return []
-    return [b for b in record["blocks"] if b["noFitReason"] is None and word_count(b["text"]) >= MIN_WORDS]
+    return [b for b in record["blocks"] if drop_reason(record, b) is None]
+
+
+def read_swipes(path):
+    return {int(swipe_id) for swipe_id in json.loads(Path(path).read_text())}
 
 
 def plan_key(version_id, block_id, model, prompt_version=PROMPT_VERSION):
@@ -81,10 +84,10 @@ def parse_plan(answer, record, block):
     }
 
 
-def pending_sections(records, held, model, limit=None, fmt=None):
+def pending_sections(records, held, model, limit=None, fmt=None, swipes=None):
     pending = []
     for record in records:
-        if fmt is not None and record["format"] != fmt:
+        if fmt is not None and record["format"] != fmt or swipes is not None and record["swipeId"] not in swipes:
             continue
         for block in usable_blocks(record):
             if plan_key(record["versionId"], block["id"], model) in held:
@@ -98,7 +101,6 @@ def pending_sections(records, held, model, limit=None, fmt=None):
 async def plan_sections(sections, client, model, plans_path):
     template = PROMPT_TEMPLATE
     gate = asyncio.Semaphore(IN_FLIGHT)
-    failures = []
 
     async def ask(messages):
         async with gate:
@@ -119,22 +121,21 @@ async def plan_sections(sections, client, model, plans_path):
                     {"role": "user", "content": f"That answer is not a valid plan: {problem}. Answer again with the one JSON object in the shape asked for, and nothing else."},
                 ]
         else:
-            failures.append((record["versionId"], block["id"], problem))
             print(f"version {record['versionId']} block {block['id']}: {problem}", file=sys.stderr)
-            return
+            return (record["versionId"], block["id"], problem)
         row = {"versionId": record["versionId"], "blockId": block["id"], "model": model, "promptVersion": PROMPT_VERSION, "swipeId": record["swipeId"], "plan": plan}
         with plans_path.open("a") as plans:
             plans.write(json.dumps(row, ensure_ascii=False) + "\n")
 
-    await asyncio.gather(*(plan_one(r, b) for r, b in sections))
-    return failures
+    results = await asyncio.gather(*(plan_one(r, b) for r, b in sections))
+    return [failure for failure in results if failure is not None]
 
 
-def plan(records, data_dir, limit=None, fmt=None, client=None):
+def plan(records, data_dir, limit=None, fmt=None, client=None, swipes=None):
     model = os.environ["COPIUM_PLANNER_MODEL"]
     client = client or AsyncOpenAI(base_url=os.environ["COPIUM_PLANNER_URL"], api_key=os.environ["COPIUM_PLANNER_KEY"])
     plans_path = Path(data_dir) / "plans.jsonl"
     plans_path.parent.mkdir(parents=True, exist_ok=True)
-    sections = pending_sections(records, held_keys(plans_path), model, limit, fmt)
+    sections = pending_sections(records, held_keys(plans_path), model, limit, fmt, swipes)
     failures = asyncio.run(plan_sections(sections, client, model, plans_path))
     return len(sections) - len(failures), failures

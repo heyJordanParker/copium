@@ -33,3 +33,14 @@ def record(swipe_id, blocks=None, flags=None, fmt="sales_page", awareness="probl
         "digest": f"digest-{swipe_id}",
         "author": "Invented Author",
     }
+
+
+SPANISH = "las nutrias duermen tranquilas junto al puerto mientras las linternas brillan antes de que cambie la marea".split()
+
+
+def spanish(count):
+    return " ".join(SPANISH[i % len(SPANISH)] for i in range(count)).capitalize() + "."
+
+
+def fake_english_probability(text):
+    return 0.02 if set(text.lower().replace(".", " ").split()) & set(SPANISH) else 0.95

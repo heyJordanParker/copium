@@ -1,10 +1,11 @@
 from dataclasses import dataclass, field
 
-from peft import PeftModel, prepare_model_for_kbit_training
+from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer
-from trl import DPOConfig, DPOTrainer, ModelConfig, TrlParser, get_quantization_config
+from trl import DPOConfig, DPOTrainer, ModelConfig, TrlParser
 
 from data_arguments import DataArguments, load_splits
+from run_sft import gpu_device_map
 
 
 @dataclass
@@ -17,16 +18,13 @@ def parse(argv=None):
 
 
 def policy(adapter_args, model_args):
-    quantization = get_quantization_config(model_args)
     base = AutoModelForCausalLM.from_pretrained(
         model_args.model_name_or_path,
         revision=model_args.model_revision,
         dtype=model_args.dtype,
         attn_implementation=model_args.attn_implementation,
-        quantization_config=quantization,
+        device_map=gpu_device_map(),
     )
-    if quantization is not None:
-        base = prepare_model_for_kbit_training(base)
     return PeftModel.from_pretrained(base, adapter_args.sft_adapter, is_trainable=True)
 
 

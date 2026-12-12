@@ -131,6 +131,14 @@ def test_an_answer_still_invalid_after_one_retry_is_reported_and_left_unheld(tmp
     assert not (tmp_path / "plans.jsonl").exists() or plans_in(tmp_path) == []
 
 
+def test_failures_keep_the_order_of_the_sections_given_when_answers_arrive_out_of_order(tmp_path, monkeypatch):
+    with FakePlanner(answer=lambda messages: "not json", hold=("section 1001, a hook section", "section 1002, a offer section", plan.ATTEMPTS)) as fake:
+        use_planner(monkeypatch, fake)
+        planned, failures = plan.plan([record(1)], tmp_path)
+    assert planned == 0
+    assert [(v, b) for v, b, _ in failures] == [(10, 1001), (10, 1002)]
+
+
 def test_copium_plan_reads_a_snapshot(planner, tmp_path, capsys):
     from copium.cli import main
     from copium.constructor import write_snapshot
@@ -139,3 +147,16 @@ def test_copium_plan_reads_a_snapshot(planner, tmp_path, capsys):
     main(["--data", str(tmp_path), "plan", str(snapshot), "--limit", "3"])
     assert capsys.readouterr().out == "planned 3 sections, 0 failed\n"
     assert len(plans_in(tmp_path)) == 3
+
+
+def test_plan_with_a_swipe_list_plans_only_listed_swipes(planner, tmp_path, capsys):
+    from copium.cli import main
+    from copium.constructor import write_snapshot
+    from datetime import datetime, timezone
+    snapshot = write_snapshot(tmp_path, [record(1), record(2), record(3)], "http://invented", datetime(2026, 12, 11, tzinfo=timezone.utc))
+    listed = tmp_path / "passing.json"
+    listed.write_text(json.dumps(["1", 3]))
+    main(["--data", str(tmp_path), "plan", str(snapshot), "--swipes", str(listed)])
+    assert capsys.readouterr().out == "planned 4 sections, 0 failed\n"
+    assert sorted({r["swipeId"] for r in plans_in(tmp_path)}) == [1, 3]
+    assert len(planner.requests) == 4

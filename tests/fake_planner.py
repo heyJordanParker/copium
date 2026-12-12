@@ -16,8 +16,11 @@ def written_plan(words=42):
 
 
 class FakePlanner:
-    def __init__(self, answer=lambda messages: json.dumps(written_plan()), key="invented-key"):
+    def __init__(self, answer=lambda messages: json.dumps(written_plan()), key="invented-key", hold=None):
         self.answer = answer
+        self.hold = hold
+        self.released = asyncio.Event()
+        self.release_count = 0
         self.key = key
         self.requests = []
         self.in_flight = 0
@@ -34,6 +37,8 @@ class FakePlanner:
         await asyncio.sleep(0.02)
         self.in_flight -= 1
         content = self.answer(body["messages"])
+        if self.hold is not None:
+            content = await self.held(body["messages"][0]["content"], content)
         return JSONResponse({
             "id": "invented",
             "object": "chat.completion",
@@ -41,6 +46,16 @@ class FakePlanner:
             "model": body["model"],
             "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": content}}],
         })
+
+    async def held(self, prompt, content):
+        held, release, times = self.hold
+        if held in prompt:
+            await self.released.wait()
+        if release in prompt:
+            self.release_count += 1
+            if self.release_count == times:
+                self.released.set()
+        return content
 
     def __enter__(self):
         self.serving = serve(self.app)
