@@ -203,9 +203,11 @@ def test_page_escapes_raw_html_in_copy(tmp_path):
 
 
 def test_card_shows_title_brand_and_links_from_the_record(tmp_path):
-    named = record(1, title="Lanterns for Otters", site="Harbor Light Co", url="https://swipes.parkerlabs.co/swipes/1001")
-    page = TestClient(review.app(dataset(tmp_path, [1, 2], records=[named, record(2)]), "outputs/adapter")).get("/").text
-    first, second = page.split('<section class="card')[1:]
+    named = record(1, title="Lanterns for Otters", url="https://swipes.parkerlabs.co/swipes/1001", site={"domain": "lanterns.example.test", "organization": {"name": "Harbor Light Co", "url": "https://lanterns.example.test", "sameAs": []}, "advertisers": {"google": None, "meta": None, "tiktok": None}})
+    unresearched = record(3, title=None, url="https://swipes.parkerlabs.co/swipes/1003", site={"domain": "otters.example.test", "researched": False})
+    page = TestClient(review.app(dataset(tmp_path, [1, 2, 3], records=[named, record(2), unresearched]), "outputs/adapter")).get("/").text
+    first, second, third = page.split('<section class="card')[1:]
+    assert '<h3 class="title">otters.example.test</h3><div class="brand">otters.example.test</div>' in third
     assert '<h3 class="title">Lanterns for Otters</h3><div class="brand">Harbor Light Co</div>' in first
     assert '<a href="https://otters.example.test/lanterns/1">Original page</a>' in first
     assert '<a href="https://swipes.parkerlabs.co/swipes/1001">Swipe and screenshot</a>' in first

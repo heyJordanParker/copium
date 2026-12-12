@@ -307,7 +307,9 @@ def piece_html(piece):
 def heading_html(record):
     source = record.get("sourceUrl")
     title = record.get("title") or (urlparse(source).hostname if source else None) or "Untitled page"
-    brand = f'<div class="brand">{escape(record["site"])}</div>' if record.get("site") else ""
+    site = record.get("site") or {}
+    name = (site.get("organization") or {}).get("name") or site.get("domain")
+    brand = f'<div class="brand">{escape(name)}</div>' if name else ""
     links = [f'<a href="{escape(source)}">Original page</a>'] if source else []
     if record.get("url"):
         links.append(f'<a href="{escape(record["url"])}">Swipe and screenshot</a>')
