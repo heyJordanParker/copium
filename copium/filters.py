@@ -55,12 +55,7 @@ def ui_lines(record, block):
     return len(rows) >= 5 and len(widgets) / len(rows) > 0.2
 
 
-def dup_lines(record, block):
-    rows = lines(block["text"])
-    return bool(rows) and (len(rows) - len(set(rows))) / len(rows) > 0.3
-
-
-QUALITY_FILTERS = [pipe_for_i, type_mismatch, star_rows, ui_lines, dup_lines]
+QUALITY_FILTERS = [pipe_for_i, type_mismatch, star_rows, ui_lines]
 FILTERS = [flagged_swipe, no_fit, under_20_words, *QUALITY_FILTERS]
 QUALITY_REASONS = tuple(f.__name__ for f in QUALITY_FILTERS)
 REASONS = tuple(f.__name__ for f in FILTERS)
@@ -101,20 +96,5 @@ def not_english(record, block):
     return block["type"] not in ANY_LANGUAGE_TYPES and english_probability(block["text"]) < MIN_ENGLISH
 
 
-def normalized(text):
-    return " ".join(text.split()).casefold()
-
-
-def repeats(sections):
-    seen = set()
-    for record, block in sections:
-        key = (record["versionId"], normalized(block["text"]))
-        if key in seen:
-            yield record, block
-        seen.add(key)
-
-
 def dirty_sections(sections):
-    sections = list(sections)
-    found = [(r, b, "not_english") for r, b in sections if not_english(r, b)] + [(r, b, "repeat") for r, b in repeats(sections)]
-    return sorted(found, key=lambda f: (f[0]["swipeId"], f[0]["versionId"], f[1]["id"], f[2]))
+    return sorted(((r, b, "not_english") for r, b in sections if not_english(r, b)), key=lambda f: (f[0]["swipeId"], f[0]["versionId"], f[1]["id"]))

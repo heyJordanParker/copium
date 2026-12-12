@@ -44,14 +44,6 @@ def test_ui_lines_keeps_a_section_with_one_widget_line():
     assert reason(f"{FILLER}\nBright lanterns for every otter\nQuiet harbor crossings\n—\nGuide the tide home\nSleepy otters rest") is None
 
 
-def test_dup_lines_drops_sections_that_repeat_their_lines():
-    assert reason(f"{FILLER}\nThe otters loved it.\nThe otters loved it.\nThe otters loved it.") == "dup_lines"
-
-
-def test_dup_lines_keeps_one_repeated_line_among_many():
-    assert reason(f"{FILLER}\nThe otters loved it.\nThe tide turned.\nThe otters loved it.\nThe harbor slept.") is None
-
-
 def test_the_first_filter_that_rejects_a_section_names_its_reason():
     assert reason(f"{FILLER}\n| loved it.\n★★★★★", "faq") == "pipe_for_i"
 
@@ -72,19 +64,11 @@ def checks(*sections):
     return [(r["versionId"], b["id"], check) for r, b, check in dirty_sections(sections)]
 
 
-def test_a_section_equal_to_an_earlier_one_of_its_version_after_case_and_spacing_is_a_repeat():
+def test_a_section_printed_twice_on_its_page_is_not_dirty():
     swipe = record(1)
-    first = {**block(1, 0), "text": f"Bright lanterns.\n{FILLER}"}
-    again = {**block(2, 1), "text": f"  bright   LANTERNS. {FILLER.upper()} "}
-    assert checks((swipe, first), (swipe, again)) == [(10, 2, "repeat")]
+    guarantee = {**block(1, 0), "text": FILLER}
+    assert checks((swipe, guarantee), (swipe, {**block(2, 3), "text": FILLER})) == []
 
 
-def test_near_miss_repeats_and_copies_in_other_versions_are_not_repeats():
-    swipe, other = record(1), record(2)
-    first = {**block(1, 0), "text": FILLER}
-    assert checks(
-        (swipe, first),
-        (swipe, {**block(2, 1), "text": FILLER.rstrip(".") + "!"}),
-        (swipe, {**block(3, 2), "text": FILLER + " Tonight."}),
-        (other, {**block(4, 0), "text": FILLER}),
-    ) == []
+def test_lines_a_section_repeats_do_not_drop_it():
+    assert reason(f"{FILLER}\nThe otters loved it.\nThe otters loved it.\nThe otters loved it.") is None

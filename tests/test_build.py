@@ -9,7 +9,7 @@ from copium.split import split_of
 from tests.fake_planner import written_plan
 from tests.fixtures import block, record, sentence
 
-NO_DROPS = dict.fromkeys(["flagged_swipe", "no_fit", "other_format", "under_20_words", "pipe_for_i", "type_mismatch", "star_rows", "ui_lines", "dup_lines", "no_plan"], 0)
+NO_DROPS = dict.fromkeys(["flagged_swipe", "no_fit", "other_format", "under_20_words", "pipe_for_i", "type_mismatch", "star_rows", "ui_lines", "no_plan"], 0)
 
 
 def plan_row(swipe, block_id, model="invented-model", angle="light brings otters home"):
@@ -80,7 +80,7 @@ def test_build_counts_every_section_once_under_train_held_out_or_one_reason(tmp_
     swipes = [
         record(1, blocks=[block(1001, 0), noisy(1002, 1, "| guide the otters home."), noisy(1003, 2, "★★★★★", "faq"), block(1004, 3, words=12)]),
         record(19, blocks=[block(19001, 0), noisy(19002, 1, "4.9 ★★★★★", "testimonials"), noisy(19003, 2, "✓\nOne\n✓\nTwo\n✓")]),
-        record(2, blocks=[noisy(2001, 0, "Again.\nAgain.\nAgain."), block(2002, 1), block(2003, 2, no_fit="menu")]),
+        record(2, blocks=[block(2001, 0), block(2002, 1), block(2003, 2, no_fit="menu")]),
         record(3, flags=["duplicate"]),
         record(4, fmt="homepage"),
     ]
@@ -90,7 +90,7 @@ def test_build_counts_every_section_once_under_train_held_out_or_one_reason(tmp_
     dataset = tmp_path / "datasets" / "first"
     sft = json.loads((dataset / "dataset.json").read_text())["sft"]
     manifest = json.loads((snapshot / "manifest.json").read_text())
-    assert sft["dropped"] == {"flagged_swipe": 2, "no_fit": 1, "other_format": 2, "under_20_words": 1, "pipe_for_i": 1, "type_mismatch": 1, "star_rows": 1, "ui_lines": 1, "dup_lines": 1, "no_plan": 1}
+    assert sft["dropped"] == {"flagged_swipe": 2, "no_fit": 1, "other_format": 2, "under_20_words": 1, "pipe_for_i": 1, "type_mismatch": 1, "star_rows": 1, "ui_lines": 1, "no_plan": 1}
     assert sft["total"] == sft["train"] + sft["held_out"] + sum(sft["dropped"].values()) == manifest["blockCount"] == 14
     excluded = read(dataset / "excluded.jsonl")
     assert len(excluded) == sum(sft["dropped"].values())
@@ -99,7 +99,6 @@ def test_build_counts_every_section_once_under_train_held_out_or_one_reason(tmp_
     assert (dataset / "constructor-report.md").read_text() == (
         f"# constructor report: first from {snapshot}\n\n"
         "- swipe 1: pipe_for_i 1 (block 1002); type_mismatch 1 (block 1003)\n"
-        "- swipe 2: dup_lines 1 (block 2001)\n"
         "- swipe 19: star_rows 1 (block 19002); ui_lines 1 (block 19003)\n"
     )
 
@@ -161,7 +160,7 @@ def test_min_score_refuses_an_unranked_or_failing_calibration(tmp_path, ranks, m
 
 
 def test_build_with_a_swipe_list_keeps_listed_swipes_and_drops_the_rest_as_not_in_swipes(tmp_path):
-    swipes = [record(1), record(19), record(2, blocks=[noisy(2001, 0, "Again.\nAgain.\nAgain."), block(2002, 1)]), record(3, flags=["duplicate"]), record(4, fmt="homepage")]
+    swipes = [record(1), record(19), record(2, blocks=[block(2001, 0), block(2002, 1)]), record(3, flags=["duplicate"]), record(4, fmt="homepage")]
     snapshot = setup_data(tmp_path, swipes, [plan_row(s, b["id"]) for s in swipes for b in s["blocks"]])
     listed = tmp_path / "census-passing.json"
     listed.write_text(json.dumps([1, "19", 4]))
@@ -176,7 +175,6 @@ def test_build_with_a_swipe_list_keeps_listed_swipes_and_drops_the_rest_as_not_i
     assert sft["total"] == sft["train"] + sft["held_out"] + sum(sft["dropped"].values()) == json.loads((snapshot / "manifest.json").read_text())["blockCount"] == 10
     assert len(read(dataset / "excluded.jsonl")) == 6
     assert "not_in_swipes" not in (dataset / "constructor-report.md").read_text()
-    assert "dup_lines" not in (dataset / "constructor-report.md").read_text()
 
 
 def test_build_without_a_swipe_list_records_no_list(tmp_path):
@@ -186,15 +184,24 @@ def test_build_without_a_swipe_list_records_no_list(tmp_path):
     assert "swipesFile" not in manifest and "not_in_swipes" not in manifest["sft"]["dropped"]
 
 
-def test_a_build_with_a_repeat_or_a_non_english_section_exits_1_names_each_and_writes_nothing(tmp_path, capsys):
+def test_a_section_printed_twice_on_its_page_builds_as_two_examples(tmp_path):
+    swipe = record(1, blocks=[block(1001, 0), block(1002, 1, "offer"), {**block(1003, 2, "offer"), "text": block(1002, 1, "offer")["text"]}])
+    snapshot = setup_data(tmp_path, [swipe], [plan_row(swipe, b["id"]) for b in swipe["blocks"]])
+    main(["--data", str(tmp_path), "build", str(snapshot), "--name", "twice", "--format", "sales_page", "--planner-model", "invented-model"])
+    train = read(tmp_path / "datasets" / "twice" / "sft" / "train.jsonl")
+    assert [e["blockId"] for e in train] == [1001, 1002, 1003]
+    assert train[1]["completion"] == train[2]["completion"]
+
+
+def test_a_build_with_a_non_english_body_section_exits_1_names_it_and_writes_nothing(tmp_path, capsys):
     from tests.fixtures import spanish
     swipes = [
-        record(1, blocks=[block(1001, 0), {**block(1002, 1), "text": block(1001, 0)["text"].upper()}, {**block(1003, 2, "body"), "text": spanish(30)}, {**block(1004, 3, "testimonials"), "text": spanish(31)}]),
+        record(1, blocks=[block(1001, 0), {**block(1003, 2, "body"), "text": spanish(30)}, {**block(1004, 3, "testimonials"), "text": spanish(31)}]),
         record(2),
     ]
     snapshot = setup_data(tmp_path, swipes, [plan_row(s, b["id"]) for s in swipes for b in s["blocks"]])
     with pytest.raises(SystemExit) as exit:
         main(["--data", str(tmp_path), "build", str(snapshot), "--name", "dirty", "--format", "sales_page", "--planner-model", "invented-model"])
     assert exit.value.code == 1
-    assert capsys.readouterr().err == "swipe 1 version 10 block 1002: repeat\nswipe 1 version 10 block 1003: not_english\n"
+    assert capsys.readouterr().err == "swipe 1 version 10 block 1003: not_english\n"
     assert not (tmp_path / "datasets").exists()
