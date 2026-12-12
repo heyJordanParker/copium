@@ -28,3 +28,7 @@ First principles: the writer learns copy as the reader sees it. A numbered list 
 - One builder brief, about half a day, after the whole-page brief.
 - Replanning every swept page, because each gets a new versionId: one planner call per page, about 60 to 80 calls, about 20 minutes on the subscription, no Vast spend.
 - Round cost unchanged, about $2.20 plus $0.80 for the smoke round: bullet numbers, bylines and the parts lists add a few tokens per page.
+
+## Amendment 2026-12-12: the rendering is Markdown (jarvis, 18150)
+
+The one rendering is CommonMark Markdown: headlines as `#`, decks and subheads as `##`, bullets as numbered or dashed list items, testimonials and pull quotes as `>` quotes with the speaker after, captions in italics, calls to action in bold, part text escaped to render literally. Precedent: CommonMark, the Markdown standard that chat models already write and that markdown-it-py renders. First principles: Jordan judges copy as a reader sees it, and a writer that emits the page's structure (which line is the headline, which lines are bullets, who said the quote) hands the frontier model a page it can lay out, where flat lines lose that structure.
