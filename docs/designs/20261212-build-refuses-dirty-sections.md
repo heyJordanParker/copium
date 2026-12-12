@@ -151,3 +151,11 @@ Expected, when the build reads only the census swipes:
 - No `data/datasets/sales-v2` folder.
 
 Each check runs before any write. A build on a snapshot that passes both checks writes its dataset exactly as it does today.
+
+## Amendment 2026-12-12: repeats are copy (jarvis, 17965)
+
+When a page prints the same text more than once, that repetition is the copywriter's choice and part of the copy, and the writer can learn when to repeat only from copy as written. Text a page does not show, such as a capture clone, is a library defect that constructor's passing list guarantees absent, so build does not guess at it.
+
+So build drops the `repeat` refusal and the `dup_lines` filter, which dropped sections whose lines repeat. `not_english` still refuses, testimonials still exempt. A swipe outside constructor's passing list still drops as `not_in_swipes`.
+
+Precedent: LongWriter's AgentWrite (THUDM, 2024), which trains a writer to produce each section from the whole plan and the text already written, so the model learns the structure of the full piece, repetition included. First principles: a repeated guarantee or buy box placed down a long page is a conversion device; removing it teaches the writer a page shape no copywriter ships.
