@@ -4,9 +4,11 @@ from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 from urllib.parse import urlparse
+from xml.etree.ElementTree import ParseError
 
 from copium.constructor import read_snapshot
 from copium.drafts import read_jsonl
+from copium.render import parse_page, render_page
 
 QUESTIONS = [
     {"name": "score", "kind": "rating", "values": [1, 2, 3, 4, 5, 6, 7], "page": "required"},
@@ -14,7 +16,6 @@ QUESTIONS = [
     {"name": "flags", "kind": "multi_label", "values": ["ignores_the_plan", "makes_things_up"], "page": "optional"},
     {"name": "comment", "kind": "text", "page": "optional"},
 ]
-SEPARATOR = re.compile(r"^---$", re.M)
 PIECE_LABELS = (("audience", "Audience"), ("awareness", "Awareness"), ("offer", "Offer"), ("angle", "Angle"))
 PART_TAGS = {
     "pre_head": ("p", "pre-head"),
@@ -29,7 +30,17 @@ PART_TAGS = {
 
 
 def sections(text):
-    return [part.strip() for part in SEPARATOR.split(text)]
+    try:
+        parsed = parse_page(text)
+    except ParseError:
+        parsed = []
+    if parsed and all(section["type"] is not None for section in parsed):
+        return parsed, True
+    return [{"type": None, "parts": text_parts(text)}], False
+
+
+def section_text(section):
+    return render_page([section]) if section["type"] is not None else "\n\n".join(part["text"] for part in section["parts"])
 
 
 def words(value):
@@ -73,19 +84,6 @@ def parts_html(parts):
 
 def text_parts(text):
     return [{"type": "body_copy", "text": paragraph.strip()} for paragraph in text.split("\n\n") if paragraph.strip()]
-
-
-def letters(text):
-    return re.sub(r"[\W_]+", "", text)
-
-
-def block_letters(block):
-    return letters("".join(f"{part.get('number') or ''}{part['text']}{part.get('by') or ''}" for part in block["parts"]))
-
-
-def original_parts(text, record):
-    block = next((b for b in record.get("blocks", []) if b.get("parts") and block_letters(b) == letters(text)), None)
-    return block["parts"] if block else text_parts(text)
 
 
 def records(dataset):
@@ -137,8 +135,8 @@ def answer(dataset, pair, section, responses):
         "section": section,
         "responses": responses,
         "plan": page_plan(pair) if section is None else (page_plan(pair)["sections"][section:section + 1] or [None])[0],
-        "draft": draft if section is None else sections(draft)[section],
-        "original": original if section is None else (sections(original)[section:section + 1] or [""])[0],
+        "draft": draft if section is None else section_text(sections(draft)[0][section]),
+        "original": original if section is None else next((section_text(s) for s in sections(original)[0][section:section + 1]), ""),
         "submittedAt": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     with (dataset / "reviews.jsonl").open("a") as reviews_file:
@@ -319,20 +317,25 @@ def heading_html(record):
 def card_html(index, pair, saved, record):
     plan = page_plan(pair)
     planned = plan.get("sections", [])
-    draft, original = sections(pair["rejected"][0]["content"]), sections(pair["chosen"][0]["content"])
+    (draft, draft_parsed), (original, _) = sections(pair["rejected"][0]["content"]), sections(pair["chosen"][0]["content"])
     page_answer = saved.get((pair["versionId"], None))
     section_scores = sum((pair["versionId"], i) in saved for i in range(len(draft)))
-    note = f'<div class="note">The draft has {len(draft)} sections and the plan has {len(planned)}. Draft sections are scored by their own index.</div>' if len(draft) != len(planned) else ""
+    if not draft_parsed:
+        note = '<div class="note">This draft is not in the page format.</div>'
+    elif len(draft) != len(planned):
+        note = f'<div class="note">The draft has {len(draft)} sections and the plan has {len(planned)}. Draft sections are scored by their own index.</div>'
+    else:
+        note = ""
     rows = []
     for i in range(max(len(draft), len(original))):
         form_id = f"page{index}-section{i + 1}"
         section_answer = saved.get((pair["versionId"], i))
         plan_line = section_html(i + 1, planned[i] if i < len(planned) else None)
         draft_cell = (
-            f'<div class="draft copy{" scored" if section_answer else ""}" data-form="{form_id}" title="Click to score section {i + 1}">{parts_html(text_parts(draft[i]))}</div>'
+            f'<div class="draft copy{" scored" if section_answer else ""}" data-form="{form_id}" title="Click to score section {i + 1}">{parts_html(draft[i]['parts'])}</div>'
             if i < len(draft) else "<div></div>"
         )
-        original_cell = f'<div class="copy">{parts_html(original_parts(original[i], record))}</div>' if i < len(original) else "<div></div>"
+        original_cell = f'<div class="copy">{parts_html(original[i]['parts'])}</div>' if i < len(original) else "<div></div>"
         section_form = form_html(pair, i, section_answer, form_id) if i < len(draft) else ""
         rows.append(f'<div class="row">{plan_line}{draft_cell}{original_cell}{section_form}</div>')
     return f"""<section class="card{" scored" if page_answer else ""}" id="page{index}">
@@ -368,7 +371,7 @@ def app(dataset, adapter):
         if pair is None:
             return JSONResponse({"error": "versionId must name a page on the review page"}, status_code=400)
         section = body.get("section")
-        if section is not None and (not isinstance(section, int) or isinstance(section, bool) or not 0 <= section < len(sections(pair["rejected"][0]["content"]))):
+        if section is not None and (not isinstance(section, int) or isinstance(section, bool) or not 0 <= section < len(sections(pair["rejected"][0]["content"])[0])):
             return JSONResponse({"error": "section must be null for the page or the index of a draft section"}, status_code=400)
         error = answer_error(body.get("responses"), section)
         if error:

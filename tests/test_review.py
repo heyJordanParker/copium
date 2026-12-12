@@ -9,6 +9,7 @@ from copium import review
 from copium.build import writer_prompt
 from copium.cli import main
 from copium.constructor import write_snapshot
+from copium.render import render_page
 
 PAGE_PLAN = {
     "piece": {"audience": "tired otter keepers", "offer": "a lantern subscription", "angle": "light brings otters home"},
@@ -20,14 +21,21 @@ PAGE_PLAN = {
 PAGE_ANSWER = {"score": 5, "vs_original": "about_the_same", "flags": ["makes_things_up"], "comment": "close"}
 
 
+def tagged_page(first, second):
+    return render_page([
+        {"type": "lead", "parts": [{"type": "body_copy", "text": first}]},
+        {"type": "close", "parts": [{"type": "call_to_action", "text": second}]},
+    ])
+
+
 def pair(version_id, adapter="outputs/adapter"):
     return {
         "adapter": adapter,
         "swipeId": version_id + 1000,
         "versionId": version_id,
         "prompt": writer_prompt(PAGE_PLAN),
-        "chosen": [{"role": "assistant", "content": f"Real harbor {version_id}.\nSecond line.\n---\nReal ask {version_id}."}],
-        "rejected": [{"role": "assistant", "content": f"Draft harbor {version_id} by {adapter}.\n---\nDraft ask {version_id}."}],
+        "chosen": [{"role": "assistant", "content": tagged_page(f"Real harbor {version_id}.", f"Real ask {version_id}.")}],
+        "rejected": [{"role": "assistant", "content": tagged_page(f"Draft harbor {version_id} by {adapter}.", f"Draft ask {version_id}.")}],
     }
 
 
@@ -48,7 +56,7 @@ def test_page_shows_one_card_per_held_out_page_with_plan_draft_and_original_sect
     page = TestClient(review.app(dataset(tmp_path, [1, 2, 3]), "outputs/adapter")).get("/").text
     assert page.count('<section class="card') == 3
     assert "tired otter keepers" in page and "ask for the subscription" in page
-    assert "Draft harbor 1 by outputs/adapter." in page and "---" not in page.split("<section")[1]
+    assert "<p>Draft harbor 1 by outputs/adapter.</p>" in page and '<p class="cta"><strong>Real ask 1.</strong></p>' in page
     assert "0 of 3 pages scored, mean -, - about the same or better, ignores the plan 0, makes things up 0" in page
 
 
@@ -86,7 +94,7 @@ def test_page_answer_is_stored_with_plan_draft_and_original_and_the_last_one_win
     first, last = rows(folder)
     assert set(last) == {"adapter", "swipeId", "versionId", "section", "responses", "plan", "draft", "original", "submittedAt"}
     assert (last["section"], last["responses"], last["plan"]) == (None, PAGE_ANSWER, PAGE_PLAN)
-    assert last["draft"] == "Draft harbor 1 by outputs/adapter.\n---\nDraft ask 1."
+    assert last["draft"] == tagged_page("Draft harbor 1 by outputs/adapter.", "Draft ask 1.")
     assert review.report(folder, "outputs/adapter") == {"pages": 3, "scored": 1, "meanScore": 5.0, "aboutTheSameOrBetter": 1.0, "flags": {"ignores_the_plan": 0, "makes_things_up": 1}}
     page = client.get("/").text
     assert "1 of 3 pages scored, mean 5.0, 100% about the same or better, ignores the plan 0, makes things up 1" in page
@@ -98,7 +106,7 @@ def test_section_answer_takes_every_question_as_optional_and_stores_that_section
     client = TestClient(review.app(folder, "outputs/adapter"))
     assert client.post("/reviews", json={"versionId": 1, "section": 1, "responses": {"score": 3}}).status_code == 200
     [row] = rows(folder)
-    assert (row["section"], row["responses"], row["draft"], row["original"]) == (1, {"score": 3}, "Draft ask 1.", "Real ask 1.")
+    assert (row["section"], row["responses"], row["draft"], row["original"]) == (1, {"score": 3}, '<section type="close">\n<call_to_action>Draft ask 1.</call_to_action>\n</section>', '<section type="close">\n<call_to_action>Real ask 1.</call_to_action>\n</section>')
     assert row["plan"] == PAGE_PLAN["sections"][1]
     assert review.report(folder, "outputs/adapter")["scored"] == 0
     assert "1 of 2 sections scored" in client.get("/").text
@@ -154,17 +162,35 @@ def test_parts_render_as_a_page_by_type():
     assert review.parts_html([{"type": "bullet", "text": "<b>x</b>"}]) == "<ul><li>&lt;b&gt;x&lt;/b&gt;</li></ul>"
 
 
-def test_original_renders_from_the_record_block_parts_with_plain_labels(tmp_path):
-    block = {"id": 7, "position": 0, "type": "lead", "text": "", "parts": PARTS}
-    folder = dataset(tmp_path, [1], adapters=("outputs/round-2",), records=[record(1, blocks=[block])])
+def test_both_columns_render_their_part_markup_with_plain_labels(tmp_path):
+    folder = dataset(tmp_path, [1], adapters=("outputs/round-2",))
     held = json.loads((folder / "dpo" / "held_out.jsonl").read_text())
-    held["chosen"][0]["content"] = "For otter keepers\n\n# Bring them home\n\n## A lantern a month\n\n## Why lanterns\n\nOtters wander.\nLanterns guide them.\n\n1. Warm light\n2. No wires\n\n> They came home.\n> — Ada Otterly\n\n> Light is a leash.\n\n*A lantern at dusk*\n\n**Start my lanterns**\n\nP.S. Cancel any time.\n\n---\n\nReal ask 1."
+    tagged = render_page([{"type": "lead", "parts": PARTS}, {"type": "close", "parts": [{"type": "call_to_action", "text": "Ask"}]}])
+    held["chosen"][0]["content"] = tagged
+    held["rejected"][0]["content"] = tagged.replace("Bring them home", "Bring every otter home")
     (folder / "dpo" / "held_out.jsonl").write_text(json.dumps(held) + "\n")
-    page = TestClient(review.app(folder, "outputs/round-2")).get("/").text
-    assert "<h1>Round 2</h1>" in page
-    assert '<div class="copy"><p class="pre-head">For otter keepers</p><h1>Bring them home</h1>' in page
-    assert "<dt>Audience</dt><dd>tired otter keepers</dd>" in page
-    assert '<dl class="planned"><dt>Section</dt><dd>2: Call to action</dd><dt>Goal</dt><dd>ask for the subscription</dd><dt>Points</dt><dd>one lantern a month</dd><dt>Parts</dt><dd>Call to action</dd><dt>Tone</dt><dd>plain</dd><dt>Length</dt><dd>About 5 words</dd></dl>' in page
+    served = TestClient(review.app(folder, "outputs/round-2")).get("/").text
+    assert "<h1>Round 2</h1>" in served
+    assert '<p class="pre-head">For otter keepers</p><h1>Bring every otter home</h1>' in served
+    assert '<div class="copy"><p class="pre-head">For otter keepers</p><h1>Bring them home</h1>' in served
+    assert served.count('<ol><li value="1">Warm light</li>') == 2
+    assert served.count('<blockquote class="testimonial"><p>They came home.</p><footer>Ada Otterly</footer></blockquote>') == 2
+    assert "not in the page format" not in served
+    assert "<dt>Audience</dt><dd>tired otter keepers</dd>" in served
+    assert '<dl class="planned"><dt>Section</dt><dd>2: Call to action</dd><dt>Goal</dt><dd>ask for the subscription</dd><dt>Points</dt><dd>one lantern a month</dd><dt>Parts</dt><dd>Call to action</dd><dt>Tone</dt><dd>plain</dd><dt>Length</dt><dd>About 5 words</dd></dl>' in served
+
+
+def test_a_draft_not_in_the_page_format_shows_as_paragraphs_with_a_note(tmp_path):
+    folder = dataset(tmp_path, [1])
+    held = json.loads((folder / "dpo" / "held_out.jsonl").read_text())
+    held["rejected"][0]["content"] = "<section type=\"lead\"><headline>Open tag never closes\n\nSecond paragraph."
+    (folder / "dpo" / "held_out.jsonl").write_text(json.dumps(held) + "\n")
+    client = TestClient(review.app(folder, "outputs/adapter"))
+    served = client.get("/").text
+    assert '<div class="note">This draft is not in the page format.</div>' in served
+    assert "<p>&lt;section type=&quot;lead&quot;&gt;&lt;headline&gt;Open tag never closes</p><p>Second paragraph.</p>" in served
+    assert client.post("/reviews", json={"versionId": 1, "section": 0, "responses": {"score": 2}}).status_code == 200
+    assert client.post("/reviews", json={"versionId": 1, "section": 1, "responses": {"score": 2}}).status_code == 400
 
 
 def test_page_escapes_raw_html_in_copy(tmp_path):
@@ -191,7 +217,7 @@ def test_served_page_shows_no_machine_text(tmp_path):
     folder = dataset(tmp_path, [1], adapters=("outputs/round-2",), records=[record(1)])
     held = json.loads((folder / "dpo" / "held_out.jsonl").read_text())
     held["prompt"] = writer_prompt(plan)
-    held["rejected"][0]["content"] = "Draft harbor.\n---\nDraft ask."
+    held["rejected"][0]["content"] = tagged_page("Draft harbor.", "Draft ask.")
     (folder / "dpo" / "held_out.jsonl").write_text(json.dumps(held) + "\n")
     page = TestClient(review.app(folder, "outputs/round-2")).get("/").text
     seen = re.sub(r"<script>.*</script>|<[^>]*>", " ", page, flags=re.S)
